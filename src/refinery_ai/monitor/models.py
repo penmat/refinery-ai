@@ -21,7 +21,7 @@ class TopologyEdge(BaseModel):
 
 class GraphTopology(BaseModel):
     schema_version: Literal[1] = 1
-    kind: Literal["profile", "migration"]
+    kind: Literal["profile", "migration", "modernization"]
     version: str
     nodes: list[TopologyNode]
     edges: list[TopologyEdge]
@@ -123,7 +123,7 @@ class NodeExecutionEntry(BaseModel):
 
 class RunSummary(BaseModel):
     run_id: str
-    kind: Literal["profile", "migration"]
+    kind: Literal["profile", "migration", "modernization"]
     profile: str | None = None
     parent_run_id: str | None = None
     parent_execution_id: str | None = None

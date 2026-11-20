@@ -824,14 +824,20 @@ refinery monitor --repository /path/to/project --port 8765 --no-browser
 
 The command serves a read-only dashboard at `http://127.0.0.1:8765` and opens your
 browser unless `--no-browser` is supplied. It reads the repository's configured
-state directory (normally `.refinery`) and discovers new profile and migration
+state directory (normally `.refinery`) and discovers new modernization, profile and migration
 runs automatically. No LangSmith account, model credentials, Node installation,
 or external dashboard service is required. Stop the monitor with Ctrl-C; workers
 continue independently.
 
 Select a saved run to inspect its graph, individual node visits, recipe
-checkpoints and activity. Child migrations link back to their parent profile.
-Older journals without parent identity remain standalone. New runs save their
+checkpoints and activity. Mode runs (`minimal`, `recommended`, and `full`) show
+an outer modernization graph with analysis, batch planning, and migration visits.
+The migration node includes recipe history and links to the normal child migration
+graph, including verification, repairs, checkpoints, and publication. Execution
+monitoring starts when a saved destination is run; initial destination selection
+is separate. Final build checks are included in the analysis visit.
+Child migrations link back to their parent workflow.
+Older journals without parent identity remain standalone unless a new parent explicitly links them. New runs save their
 graph definition; older runs explicitly show the current definition as a fallback.
 Open operations have **unconfirmed** liveness unless a completion is recorded.
 The timing card shows the span covered by recorded events until the run finishes.

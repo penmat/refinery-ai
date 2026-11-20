@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+import sqlite3
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -11,7 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
 from typing import Literal
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from refinery_ai.migrations.run_store import safe_owned_path
 from refinery_ai.monitor.models import AnalysisSummary, MonitorEvent, PlannedMigration
@@ -77,11 +79,46 @@ def journal_usage(
         sink(input_tokens, output_tokens, model, cost)
 
 
+def modernization_monitor_id(plan_id: str) -> str:
+    """Keep generated IDs recognizable and map supported custom IDs to monitor IDs."""
+    if re.fullmatch(r"[a-f0-9]{32}", plan_id):
+        return plan_id
+    return uuid5(NAMESPACE_URL, f"refinery:modernization:{plan_id}").hex
+
+
+@contextmanager
+def modernization_ownership(state_root: Path, plan_id: str) -> Iterator[None]:
+    """Serialize progress and parent journal writes before either is opened."""
+    directory = safe_owned_path(state_root, "modernization-locks")
+    directory.mkdir(parents=True, exist_ok=True)
+    lock = safe_owned_path(directory, f"{modernization_monitor_id(plan_id)}.sqlite3")
+    connection = sqlite3.connect(lock, timeout=0)
+    try:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            raise RuntimeError(
+                "Another modernization worker is active for this destination"
+            ) from error
+        yield
+    finally:
+        connection.close()
+
+
 class ProfileReporter:
-    def __init__(self, state_root: Path, run_id: str, profile: str) -> None:
+    def __init__(
+        self,
+        state_root: Path,
+        run_id: str,
+        profile: str,
+        *,
+        kind: Literal["profile", "modernization"] = "profile",
+    ) -> None:
         self.run_id = run_id
         self.profile = profile
-        path = safe_owned_path(state_root, f"profile-events/{run_id}.jsonl")
+        path = safe_owned_path(state_root, f"{kind}-events/{run_id}.jsonl")
         path.parent.mkdir(parents=True, exist_ok=True)
         data = path.read_bytes() if path.exists() else b""
         if data and not data.endswith(b"\n"):
@@ -107,6 +144,7 @@ class ProfileReporter:
         execution_id: str,
         *,
         outcome: str | None = None,
+        generation: int | None = None,
         analysis: AnalysisSummary | None = None,
         model: str | None = None,
         estimated_cost_usd: float | None = None,
@@ -127,7 +165,7 @@ class ProfileReporter:
             execution_id=execution_id,
             phase=phase,
             lifecycle=lifecycle,
-            generation=self.generation,
+            generation=self.generation if generation is None else generation,
             profile=self.profile,
             outcome=outcome,
             analysis=analysis,

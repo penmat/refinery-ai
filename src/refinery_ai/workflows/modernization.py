@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+import time
+from collections.abc import Callable
+from typing import Any, TypedDict
+from uuid import uuid4
 
 from langgraph.graph import END, START, StateGraph
 
@@ -17,10 +20,23 @@ from refinery_ai.modernization.runner import (
     ModernizationRunStore,
 )
 from refinery_ai.modernization.transformations import execution_identity
+from refinery_ai.monitor.migration_details import describe_migrations
+from refinery_ai.monitor.models import AnalysisSummary
+from refinery_ai.monitor.recording import (
+    InvocationContext,
+    ProfileReporter,
+    capture_usage,
+    modernization_monitor_id,
+    parent_invocation,
+)
+from refinery_ai.monitor.topology import graph_topology, save_topology
 
 
 class ModeGraphState(TypedDict, total=False):
     child: str
+    child_run_id: str | None
+    evidence: ProjectEvidence
+    route: str
     result: ModernizationRunResult
 
 
@@ -33,6 +49,12 @@ def run_modernization_graph(
 ) -> ModernizationRunResult:
     from refinery_ai.modernization.runner import ModernizationRunResult
 
+    reporter = ProfileReporter(
+        store.state_root,
+        modernization_monitor_id(intent.plan_id),
+        f"{intent.mode.value} · Java {intent.requested_jdk}",
+        kind="modernization",
+    )
     fresh_limitations: list[str] = []
 
     def record_coverage(evidence: ProjectEvidence) -> None:
@@ -71,7 +93,7 @@ def run_modernization_graph(
             if runner.may_reconcile_publication(progress, evidence):
                 # Child recovery validates the entire receipt/ref chain and clean checkout.
                 assert progress.pending_child is not None
-                return {"child": progress.pending_child}
+                return {"child": progress.pending_child, "route": "migrate", "evidence": evidence}
             if not runner.accept_owned_publication(progress, evidence):
                 raise ValueError("Repository inputs changed outside this run; regenerate plan")
             progress.expected_revision, progress.build_fingerprint, progress.source_fingerprint = (
@@ -79,12 +101,12 @@ def run_modernization_graph(
             )
         if progress.pending_child is not None:
             # The child owns recovery, verified receipts and publication reconciliation.
-            return {"child": progress.pending_child}
+            return {"child": progress.pending_child, "route": "migrate", "evidence": evidence}
         progress.objectives = check_objectives(intent, evidence, runner.receipts(progress))
         store.save(progress)
         if all(p.status in {"satisfied", "advisory"} for p in progress.objectives):
             if not runner.verify_final(intent):
-                return {"result": finish("Final build/tests did not pass")}
+                return {"result": finish("Final build/tests did not pass"), "evidence": evidence}
             final = runner.collect(intent)
             record_coverage(final)
             if (final.revision, final.build_fingerprint, final.source_fingerprint) != observed:
@@ -92,15 +114,27 @@ def run_modernization_graph(
             progress.objectives = check_objectives(intent, final, runner.receipts(progress))
             store.save(progress)
             if not all(p.status in {"satisfied", "advisory"} for p in progress.objectives):
-                return {"result": finish("Final objective verification is incomplete")}
+                return {
+                    "result": finish("Final objective verification is incomplete"),
+                    "evidence": final,
+                }
             return {
                 "result": finish(
                     "All executable objectives and final build/tests verified", "completed"
-                )
+                ),
+                "evidence": final,
             }
         if progress.cycles >= max_cycles:
-            return {"result": finish("Maximum modernization cycle count reached")}
-        report = plan_batch(intent, progress, evidence, runner.settings, runner.receipts(progress))
+            return {
+                "result": finish("Maximum modernization cycle count reached"),
+                "evidence": evidence,
+            }
+        return {"evidence": evidence, "route": "plan"}
+
+    def plan(state: ModeGraphState) -> ModeGraphState:
+        report = plan_batch(
+            intent, progress, state["evidence"], runner.settings, runner.receipts(progress)
+        )
         assert isinstance(report.plan, RecipePlan)
         if not report.plan.recommendations:
             return {"result": finish("No executable batch while objectives remain unsatisfied")}
@@ -117,7 +151,10 @@ def run_modernization_graph(
     def migrate(state: ModeGraphState) -> ModeGraphState:
         result = runner.migrate(state["child"])
         if result.status != RunStatus.COMPLETED:
-            return {"result": finish("Migration failed or requires review")}
+            return {
+                "result": finish("Migration failed or requires review"),
+                "child_run_id": result.run_id,
+            }
         evidence = runner.collect(intent)
         record_coverage(evidence)
         if result.published_revision:
@@ -131,13 +168,109 @@ def run_modernization_graph(
             progress.source_fingerprint = evidence.source_fingerprint
         progress.pending_child = None
         store.save(progress)
-        return {}
+        return {"child_run_id": result.run_id}
 
+    def observed(
+        name: str, operation: Callable[[ModeGraphState], ModeGraphState]
+    ) -> Callable[[ModeGraphState], ModeGraphState]:
+        def invoke(state: ModeGraphState) -> ModeGraphState:
+            execution_id = uuid4().hex
+            started = time.monotonic()
+            reporter.emit(name, "started", execution_id)
+            try:
+                with (
+                    parent_invocation(InvocationContext(reporter.run_id, execution_id)),
+                    capture_usage(
+                        lambda inputs, outputs, model, cost: reporter.emit(
+                            name,
+                            "usage",
+                            execution_id,
+                            input_tokens=inputs,
+                            output_tokens=outputs,
+                            model=model,
+                            estimated_cost_usd=cost,
+                        )
+                    ),
+                ):
+                    update = operation(state)
+                migrations = None
+                if name == "plan" and update.get("child"):
+                    from refinery_ai.planning_artifacts import MigrationPlanStore
+
+                    batch = MigrationPlanStore(
+                        runner.repository, runner.settings.state_directory
+                    ).load(update["child"])
+                    migrations = describe_migrations(step.recipe for step in batch.steps)
+                evidence = update.get("evidence")
+                analysis = (
+                    AnalysisSummary(
+                        java_version=evidence.snapshot.java_version,
+                        spring_boot_version=evidence.snapshot.spring_boot_version,
+                        build_system=evidence.snapshot.build_system.value,
+                        frameworks=evidence.snapshot.frameworks,
+                    )
+                    if evidence is not None
+                    else None
+                )
+                reporter.emit(
+                    name,
+                    "completed",
+                    execution_id,
+                    outcome=update["result"].status if "result" in update else None,
+                    child_run_id=update.get("child_run_id") if name == "migrate" else None,
+                    migrations=migrations,
+                    analysis=analysis,
+                    duration_seconds=time.monotonic() - started,
+                )
+                return update
+            except BaseException as error:
+                reporter.emit(
+                    name,
+                    "cancelled" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "failed",
+                    execution_id,
+                    duration_seconds=time.monotonic() - started,
+                )
+                raise
+
+        return invoke
+
+    graph = build_modernization_graph(
+        observed("analyze", analyze), observed("plan", plan), observed("migrate", migrate)
+    )
+    try:
+        save_topology(store.state_root, reporter.run_id, graph_topology(graph, "modernization"))
+        pending = {e.execution_id: e for e in reporter.history if e.lifecycle == "started"}
+        for event in reporter.history:
+            if event.lifecycle not in ("started", "usage"):
+                pending.pop(event.execution_id, None)
+        for event in pending.values():
+            reporter.emit(
+                event.phase, "interrupted", event.execution_id, generation=event.generation
+            )
+        result = graph.invoke({}, config={"recursion_limit": max_cycles * 4 + 10})
+        outcome = ModernizationRunResult.model_validate(result["result"])
+        reporter.emit("run", "completed", uuid4().hex, outcome=outcome.status)
+        return outcome
+    finally:
+        reporter.close()
+
+
+def build_modernization_graph(analyze: Any = None, plan: Any = None, migrate: Any = None) -> Any:
+    """Build execution and fallback monitor topology from the same graph definition."""
     graph = StateGraph(ModeGraphState)
-    graph.add_node("analyze", analyze)
-    graph.add_node("migrate", migrate)
+    graph.add_node("analyze", analyze or (lambda state: {}))
+    graph.add_node("plan", plan or (lambda state: {}))
+    graph.add_node("migrate", migrate or (lambda state: {}))
     graph.add_edge(START, "analyze")
-    graph.add_conditional_edges("analyze", lambda s: END if "result" in s else "migrate")
-    graph.add_conditional_edges("migrate", lambda s: END if "result" in s else "analyze")
-    result = graph.compile().invoke({}, config={"recursion_limit": max_cycles * 3 + 10})
-    return ModernizationRunResult.model_validate(result["result"])
+    graph.add_conditional_edges(
+        "analyze",
+        lambda s: END if "result" in s else s["route"],
+        [END, "migrate", "plan"],
+    )
+    graph.add_conditional_edges(
+        "plan", lambda s: END if "result" in s else "migrate", [END, "migrate"]
+    )
+    graph.add_conditional_edges(
+        "migrate", lambda s: END if "result" in s else "analyze", [END, "analyze"]
+    )
+    return graph.compile()

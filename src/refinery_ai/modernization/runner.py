@@ -117,6 +117,17 @@ class ModernizationRunner:
         ).run(plan_id, apply=True, publish=True, resume_bound_run=True)
 
     def run(self, plan_id: str, *, apply: bool, max_cycles: int = 20) -> ModernizationRunResult:
+        from refinery_ai.monitor.recording import modernization_ownership
+
+        if not apply:
+            raise ValueError("Mode runs change sources; pass --apply")
+        if max_cycles < 1:
+            raise ValueError("max_cycles must be positive")
+        state_root = safe_state_root(self.repository, self.settings.state_directory)
+        with modernization_ownership(state_root, plan_id):
+            return self._run(plan_id, apply=apply, max_cycles=max_cycles)
+
+    def _run(self, plan_id: str, *, apply: bool, max_cycles: int) -> ModernizationRunResult:
         if not apply:
             raise ValueError("Mode runs change sources; pass --apply")
         if max_cycles < 1:
@@ -125,6 +136,28 @@ class ModernizationRunner:
         if intent.repository.resolve() != self.repository:
             raise ValueError("Saved plan belongs to another repository; regenerate plan")
         if intent.blocked_reasons:
+            from uuid import uuid4
+
+            from refinery_ai.monitor.recording import ProfileReporter, modernization_monitor_id
+            from refinery_ai.monitor.topology import graph_topology, save_topology
+            from refinery_ai.workflows.modernization import build_modernization_graph
+
+            state_root = safe_state_root(self.repository, self.settings.state_directory)
+            reporter = ProfileReporter(
+                state_root,
+                modernization_monitor_id(intent.plan_id),
+                f"{intent.mode.value} · Java {intent.requested_jdk}",
+                kind="modernization",
+            )
+            try:
+                save_topology(
+                    state_root,
+                    modernization_monitor_id(intent.plan_id),
+                    graph_topology(build_modernization_graph(), "modernization"),
+                )
+                reporter.emit("run", "completed", uuid4().hex, outcome="needs_review")
+            finally:
+                reporter.close()
             return ModernizationRunResult(
                 plan_id=plan_id,
                 status="needs_review",

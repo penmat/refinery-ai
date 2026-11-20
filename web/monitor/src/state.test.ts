@@ -225,3 +225,21 @@ it("totals recorded cost and flags unpriced usage, including child runs", () => 
   });
   expect(summarize(applyEvents(emptyState(), [unpriced])).cost).toBeNull();
 });
+
+it.each(["failed", "cancelled"] as const)(
+  "uses the latest generation's %s outcome",
+  (lifecycle) => {
+    const state = applyEvents(emptyState(), [
+      event(1, { phase: "run", lifecycle: "completed", outcome: "completed" }),
+      event(2, { generation: 1, phase: "analyze", execution_id: "retry" }),
+      event(3, {
+        generation: 1,
+        phase: "analyze",
+        execution_id: "retry",
+        lifecycle,
+      }),
+    ]);
+    expect(summarize(state).status).toBe(lifecycle);
+    expect(summarize(state).elapsed).toBeNull();
+  },
+);

@@ -20,7 +20,8 @@ export function nodeExecutionHistory(
     if (
       standalone
         ? run.run_id !== state.runId
-        : run.parent_run_id !== state.runId
+        : run.parent_run_id !== state.runId &&
+          !visits.some((visit) => visit.child_run_id === run.run_id)
     )
       continue;
     for (const entry of run.execution_history ?? []) {

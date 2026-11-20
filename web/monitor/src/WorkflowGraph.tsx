@@ -115,7 +115,7 @@ export function WorkflowGraph({
   migrationRuns?: Run[];
 }) {
   const showsHistory = (id: string) =>
-    topology.kind === "profile" ? id === "migrate" : id === "execute_recipe";
+    topology.kind === "migration" ? id === "execute_recipe" : id === "migrate";
   const positions = useMemo(() => {
     const graph = new dagre.graphlib.Graph().setDefaultEdgeLabel(() => ({}));
     graph.setGraph({

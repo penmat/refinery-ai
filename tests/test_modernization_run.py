@@ -208,3 +208,17 @@ def test_resume_after_publication_before_completion_marker(tmp_path, monkeypatch
     result = runner.run(plan.plan_id, apply=True)
     assert result.status == "completed"
     assert len(calls) == 1
+
+    # Actual migration journals retain the outer invocation across interruption/recovery.
+    from refinery_ai.monitor.journals import JournalCatalog
+
+    catalog = JournalCatalog(tmp_path, settings.state_directory)
+    parent = catalog.snapshot(plan.plan_id)
+    children = [r for r in catalog.list_runs() if r.parent_run_id == plan.plan_id]
+    assert len(children) == 1
+    child_snapshot = catalog.snapshot(children[0].run_id)
+    visits = {e.execution_id for e in parent.events if e.phase == "migrate"}
+    assert children[0].parent_execution_id in visits
+    assert child_snapshot.topology.kind == "migration"
+    assert any(e.phase == "checkpoint_step" for e in child_snapshot.events)
+    assert any(e.child_run_id == children[0].run_id for e in parent.events)

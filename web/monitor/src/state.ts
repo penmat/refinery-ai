@@ -53,7 +53,7 @@ export interface MonitorEvent {
   profile?: string | null;
 }
 export interface Topology {
-  kind: "profile" | "migration";
+  kind: "profile" | "migration" | "modernization";
   version: string;
   historical: boolean;
   nodes: { id: string; label: string }[];
@@ -82,7 +82,7 @@ export interface ExecutionHistoryEntry {
 }
 export interface Run {
   run_id: string;
-  kind: "profile" | "migration";
+  kind: "profile" | "migration" | "modernization";
   profile: string | null;
   parent_run_id: string | null;
   parent_execution_id: string | null;
@@ -185,15 +185,16 @@ export function summarize(
     | "unpriced_usage"
   >[] = [],
 ) {
+  const last = state.events.at(-1);
   const terminal = [...state.events]
     .reverse()
     .find(
       (e) =>
         (e.phase === "finish_run" || e.phase === "run") &&
-        e.lifecycle === "completed",
+        e.lifecycle === "completed" &&
+        e.generation === last?.generation,
     );
   const first = state.events[0];
-  const last = state.events.at(-1);
   const recordedSpan =
     first && last
       ? Math.max(
@@ -263,7 +264,9 @@ export function summarize(
     errors: state.events.filter((e) => e.lifecycle === "failed").length,
     status:
       terminal?.outcome ??
-      (state.events.at(-1)?.lifecycle === "failed" ? "failed" : "unknown"),
+      (last?.lifecycle === "failed" || last?.lifecycle === "cancelled"
+        ? last.lifecycle
+        : "unknown"),
   };
 }
 export const label = (value: string) =>

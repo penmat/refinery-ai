@@ -109,3 +109,17 @@ describe("node execution history", () => {
     ).toEqual(nodeExecutionHistory(state, "execute_recipe", [run]));
   });
 });
+
+it("retains an explicitly linked legacy child without reverse parent metadata", () => {
+  const state = applyEvents(emptyState(), [
+    { ...visit(1, "resumed"), child_run_id: "legacy" },
+  ]);
+  const run = {
+    ...child("legacy", "", [entry("one", "")]),
+    parent_run_id: null,
+    parent_execution_id: null,
+  };
+  expect(
+    nodeExecutionHistory(state, "migrate", [run]).map((e) => [e.id, e.cycle]),
+  ).toEqual([["one", 1]]);
+});

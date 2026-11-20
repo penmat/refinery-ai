@@ -121,20 +121,24 @@ export default function App() {
       source?.close();
     };
   }, [selectedRun, reload]);
-  const summary = summarize(
-    state,
-    runs.filter((run) => run.parent_run_id === selectedRun),
-  );
   const current = snapshot?.run;
   const children = useMemo(
-    () => runs.filter((r) => r.parent_run_id === selectedRun),
-    [runs, selectedRun],
+    () =>
+      runs.filter(
+        (r) =>
+          r.parent_run_id === selectedRun ||
+          state.events.some((e) => e.child_run_id === r.run_id),
+      ),
+    [runs, selectedRun, state.events],
   );
+  const summary = summarize(state, children);
   const childrenByNode = useMemo(() => {
     const counts: Record<string, number> = {};
     children.forEach((child) => {
       const event = state.events.find(
-        (e) => e.execution_id === child.parent_execution_id,
+        (e) =>
+          e.execution_id === child.parent_execution_id ||
+          e.child_run_id === child.run_id,
       );
       if (event) counts[event.phase] = (counts[event.phase] ?? 0) + 1;
     });
@@ -208,7 +212,11 @@ export default function App() {
                   />
                   <strong>
                     {run.profile ??
-                      (run.kind === "migration" ? "Migration" : "Profile run")}
+                      (run.kind === "migration"
+                        ? "Migration"
+                        : run.kind === "modernization"
+                          ? "Modernization run"
+                          : "Profile run")}
                   </strong>
                 </div>
                 <div className="run-item-meta">
@@ -281,7 +289,8 @@ export default function App() {
                 Run Refinery in this repository, then return here to follow its
                 progress.
                 <br />
-                Saved profile and migration runs appear automatically.
+                Saved modernization, profile and migration runs appear
+                automatically.
               </p>
               <code>refinery monitor</code>
               <small>
@@ -308,9 +317,16 @@ export default function App() {
                   <span className="kind-tag">
                     {current?.kind === "profile"
                       ? "PROFILE WORKFLOW"
-                      : "MIGRATION"}
+                      : current?.kind === "modernization"
+                        ? "MODERNIZATION WORKFLOW"
+                        : "MIGRATION"}
                   </span>
-                  <h2>{current?.profile ?? "Migration execution"}</h2>
+                  <h2>
+                    {current?.profile ??
+                      (current?.kind === "modernization"
+                        ? "Modernization execution"
+                        : "Migration execution")}
+                  </h2>
                   <div className="run-subtitle">
                     <code>{shortId(selectedRun)}</code>
                     <span>
@@ -364,7 +380,7 @@ export default function App() {
                   label="Verified recipes"
                   value={String(summary.recipes)}
                   note={
-                    current?.kind === "profile"
+                    current?.kind !== "migration"
                       ? "Verified steps across child migrations"
                       : "Unique checkpointed steps"
                   }

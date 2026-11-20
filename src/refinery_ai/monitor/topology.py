@@ -11,7 +11,9 @@ from refinery_ai.migrations.run_store import atomic_json, safe_owned_path
 from refinery_ai.monitor.models import GraphTopology, TopologyEdge, TopologyNode
 
 
-def graph_topology(graph: Any, kind: Literal["profile", "migration"]) -> GraphTopology:
+def graph_topology(
+    graph: Any, kind: Literal["profile", "migration", "modernization"]
+) -> GraphTopology:
     drawing = graph.get_graph()
     nodes = [
         TopologyNode(id=str(key), label=str(key).replace("_", " ").strip())
@@ -33,11 +35,15 @@ def save_topology(state_root: Path, run_id: str, topology: GraphTopology) -> Non
         atomic_json(path, topology)
 
 
-def current_topology(kind: Literal["profile", "migration"]) -> GraphTopology:
+def current_topology(kind: Literal["profile", "migration", "modernization"]) -> GraphTopology:
     if kind == "migration":
         from refinery_ai.workflows.migration import build_migration_graph
 
         graph = build_migration_graph(None)
+    elif kind == "modernization":
+        from refinery_ai.workflows.modernization import build_modernization_graph
+
+        graph = build_modernization_graph()
     else:
         from refinery_ai.workflows.profile import build_profile_graph
 

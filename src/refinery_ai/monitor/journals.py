@@ -128,12 +128,12 @@ class JournalCatalog:
         finally:
             os.close(root_fd)
 
-    def journal(self, run_id: str) -> tuple[Path, Literal["profile", "migration"]]:
+    def journal(self, run_id: str) -> tuple[Path, Literal["profile", "migration", "modernization"]]:
         validate_run_id(run_id)
         self._validate_root()
         errors: list[ValueError] = []
-        matches: list[tuple[Path, Literal["profile", "migration"]]] = []
-        for kind in ("profile", "migration"):
+        matches: list[tuple[Path, Literal["profile", "migration", "modernization"]]] = []
+        for kind in ("profile", "migration", "modernization"):
             try:
                 path = self._owned(f"{kind}-events/{run_id}.jsonl")
                 if path.is_file():
@@ -149,7 +149,7 @@ class JournalCatalog:
     def list_runs(self) -> list[RunSummary]:
         ids: set[str] = set()
         self.discovery_diagnostics = []
-        for kind in ("profile", "migration"):
+        for kind in ("profile", "migration", "modernization"):
             try:
                 directory = self._owned(f"{kind}-events")
                 if directory.is_dir():
@@ -206,7 +206,10 @@ class JournalCatalog:
             (
                 e
                 for e in reversed(events)
-                if e.phase in ("run", "finish_run") and e.lifecycle == "completed"
+                if e.phase in ("run", "finish_run")
+                and e.lifecycle == "completed"
+                and last is not None
+                and e.generation == last.generation
             ),
             None,
         )
