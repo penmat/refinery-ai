@@ -30,6 +30,7 @@ from refinery_ai.monitor.recording import (
     parent_invocation,
 )
 from refinery_ai.monitor.topology import graph_topology, save_topology
+from refinery_ai.progress import capture_progress, report_progress
 
 
 class ModeGraphState(TypedDict, total=False):
@@ -105,6 +106,7 @@ def run_modernization_graph(
         progress.objectives = check_objectives(intent, evidence, runner.receipts(progress))
         store.save(progress)
         if all(p.status in {"satisfied", "advisory"} for p in progress.objectives):
+            report_progress("Verifying final build and tests")
             if not runner.verify_final(intent):
                 return {"result": finish("Final build/tests did not pass"), "evidence": evidence}
             final = runner.collect(intent)
@@ -180,6 +182,11 @@ def run_modernization_graph(
             try:
                 with (
                     parent_invocation(InvocationContext(reporter.run_id, execution_id)),
+                    capture_progress(
+                        lambda message: reporter.emit(
+                            name, "progress", execution_id, progress_message=message
+                        )
+                    ),
                     capture_usage(
                         lambda inputs, outputs, model, cost: reporter.emit(
                             name,
@@ -241,7 +248,7 @@ def run_modernization_graph(
         save_topology(store.state_root, reporter.run_id, graph_topology(graph, "modernization"))
         pending = {e.execution_id: e for e in reporter.history if e.lifecycle == "started"}
         for event in reporter.history:
-            if event.lifecycle not in ("started", "usage"):
+            if event.lifecycle not in ("started", "usage", "progress"):
                 pending.pop(event.execution_id, None)
         for event in pending.values():
             reporter.emit(

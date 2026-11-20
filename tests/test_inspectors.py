@@ -73,3 +73,20 @@ def test_local_inspector_returns_assessment_evidence(tmp_path: Path) -> None:
 
     assert isinstance(result, AnalyzerResult)
     assert result.analyzer == "discovery"
+
+
+def test_runner_reports_dependencies_before_inspector_runs(tmp_path):
+    from refinery_ai.progress import capture_progress
+
+    messages = []
+
+    class Dependencies:
+        name = "dependencies"
+
+        def inspect(self, request):
+            assert messages[-1] == "Analyzing dependencies"
+            return "done"
+
+    with capture_progress(messages.append):
+        InspectionRunner(InspectorRegistry([Dependencies()])).inspect(tmp_path)
+    assert messages[0] == "Discovering project"

@@ -11,6 +11,7 @@ from refinery_ai.context_graph.providers.codegraph_sql import (
     CodeGraphSqlExporter,
 )
 from refinery_ai.logging import get_logger, log_command
+from refinery_ai.progress import report_progress
 
 logger = get_logger(__name__)
 
@@ -43,6 +44,7 @@ class CodeGraphProvider:
         return True
 
     def collect(self, request: ContextRequest) -> ContextFragment:
+        report_progress("Analyzing CodeGraph")
         root = request.repository.resolve()
         state = root / ".codegraph"
         if state.is_dir():
@@ -84,7 +86,5 @@ class CodeGraphProvider:
             raise CodeGraphError(f"CodeGraph timed out after {self.timeout} seconds") from error
         if result.returncode != 0:
             output = (result.stderr or result.stdout)[-self.output_limit :]
-            raise CodeGraphError(
-                f"CodeGraph failed with exit code {result.returncode}: {output}"
-            )
+            raise CodeGraphError(f"CodeGraph failed with exit code {result.returncode}: {output}")
         return result

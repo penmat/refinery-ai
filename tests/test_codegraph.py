@@ -61,7 +61,12 @@ def test_build_exports_codegraph_sqlite_index(
         return completed(command, "codegraph 1.2.3\n" if "--version" in command else "")
 
     monkeypatch.setattr(subprocess, "run", run)
-    info = ContextGraphBuilder([CodeGraphProvider()]).build(tmp_path)
+    from refinery_ai.progress import capture_progress
+
+    messages = []
+    with capture_progress(messages.append):
+        info = ContextGraphBuilder([CodeGraphProvider()]).build(tmp_path)
+    assert messages == ["Analyzing CodeGraph"]
 
     assert info.node_count == 2
     assert info.edge_count == 1

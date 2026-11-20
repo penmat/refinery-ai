@@ -36,6 +36,7 @@ from refinery_ai.profile_run import (
     dependency_inputs_fingerprint,
 )
 from refinery_ai.profiles import EvidenceMode
+from refinery_ai.progress import capture_progress
 from refinery_ai.workflows.migration import NestedMigration, build_migration_graph
 
 if TYPE_CHECKING:
@@ -222,6 +223,11 @@ def build_profile_graph(
             try:
                 with (
                     parent_invocation(InvocationContext(reporter.run_id, execution_id)),
+                    capture_progress(
+                        lambda message: reporter.emit(
+                            name, "progress", execution_id, progress_message=message
+                        )
+                    ),
                     capture_usage(
                         lambda input_tokens, output_tokens, model, cost: reporter.emit(
                             name,
@@ -344,7 +350,7 @@ def run_profile_graph(runner: ProfileRunner) -> ProfileRunResult:
             save_topology(state_root, monitor_id, graph_topology(graph, "profile"))
             pending = {e.execution_id: e for e in reporter.history if e.lifecycle == "started"}
             for event in reporter.history:
-                if event.lifecycle not in ("started", "usage"):
+                if event.lifecycle not in ("started", "usage", "progress"):
                     pending.pop(event.execution_id, None)
             for event in pending.values():
                 reporter.emit(event.phase, "interrupted", event.execution_id)

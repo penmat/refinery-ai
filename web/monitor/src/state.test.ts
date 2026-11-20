@@ -243,3 +243,27 @@ it.each(["failed", "cancelled"] as const)(
     expect(summarize(state).elapsed).toBeNull();
   },
 );
+
+it("keeps progress within its active visit and preserves replay history", () => {
+  const events = [
+    event(1),
+    event(2, { lifecycle: "progress", progress_message: "Starting SonarQube" }),
+  ];
+  const live = applyEvents(emptyState(), events);
+  expect(nodeStatus(live, "verify_candidate")).toBe("unconfirmed");
+  expect(Object.keys(live.visits)).toHaveLength(1);
+  expect(live.visits.visit1.progress_message).toBe("Starting SonarQube");
+  expect(applyEvents(live, events)).toEqual(live);
+  const done = applyEvents(live, [event(3, { lifecycle: "completed" })]);
+  expect(done.visits.visit1.progress_message).toBeNull();
+  expect(done.events[1].progress_message).toBe("Starting SonarQube");
+  const late = applyEvents(done, [
+    event(4, { lifecycle: "progress", progress_message: "Late" }),
+  ]);
+  expect(nodeStatus(late, "verify_candidate")).toBe("completed");
+  expect(late.visits.visit1.progress_message).toBeNull();
+  const resumed = applyEvents(live, [
+    event(3, { execution_id: "visit2", generation: 1 }),
+  ]);
+  expect(resumed.visits.visit2.progress_message).toBeNull();
+});

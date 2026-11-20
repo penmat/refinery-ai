@@ -32,6 +32,7 @@ from refinery_ai.inspectors.sonarqube.normalization import (
 )
 from refinery_ai.inspectors.sonarqube.scanner import ScannerRunner
 from refinery_ai.models import DiscoverySnapshot
+from refinery_ai.progress import report_progress
 
 
 @dataclass(frozen=True)
@@ -85,9 +86,11 @@ class SonarQubeAnalyzer:
                     output_limit=self.options.output_limit,
                 ),
             )
+            report_progress("Starting SonarQube")
             with container as server:
                 metadata["containerImageDigest"] = server.image_digest
                 bootstrap = self.client_type(server.url)
+                report_progress("Waiting for SonarQube to become ready")
                 bootstrap.wait_ready(
                     self.options.startup_timeout_seconds,
                     self.options.poll_interval_seconds,
@@ -97,14 +100,17 @@ class SonarQubeAnalyzer:
                 client = self.client_type(server.url, token=token)
                 server_version = client.server_version()
                 project_key = project_key_for(repository)
+                report_progress("Scanning with SonarQube")
                 task_id, scanner_identity = self.scanner.scan(
                     SonarScannerContext(repository, server.url, token, project_key), snapshot
                 )
+                report_progress("Waiting for SonarQube analysis results")
                 analysis_id = client.wait_for_task(
                     task_id,
                     self.options.analysis_timeout_seconds,
                     self.options.poll_interval_seconds,
                 )
+                report_progress("Collecting SonarQube findings")
                 raw_metrics = client.measures(project_key, METRIC_KEYS)
                 issues = client.issues(project_key)
                 profiles = client.quality_profiles(project_key)

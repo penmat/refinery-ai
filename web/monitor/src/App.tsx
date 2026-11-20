@@ -657,7 +657,7 @@ export default function App() {
                         </span>
                         <span className="event-phase">
                           <i
-                            className={`legend-dot ${event.lifecycle === "completed" ? "complete" : event.lifecycle === "started" ? "pending" : event.lifecycle === "usage" ? "" : "failure"}`}
+                            className={`legend-dot ${event.lifecycle === "completed" ? "complete" : event.lifecycle === "started" || event.lifecycle === "progress" ? "pending" : event.lifecycle === "usage" ? "" : "failure"}`}
                           />
                           {label(event.phase)}
                           {event.repair_attempt ? (
@@ -665,7 +665,7 @@ export default function App() {
                           ) : null}
                         </span>
                         <span className="event-outcome">
-                          {label(event.lifecycle)}
+                          {event.progress_message ?? label(event.lifecycle)}
                           {event.outcome && <> · {label(event.outcome)}</>}
                         </span>
                         <span className="event-time">
@@ -745,6 +745,9 @@ function AnalysisDetails({ visit }: { visit?: MonitorEvent }) {
     : [];
   return (
     <div className="visit">
+      {visit?.progress_message && (
+        <p aria-live="polite">{visit.progress_message}</p>
+      )}
       {facts.length ? (
         <dl>
           {facts.map(([name, value]) => (

@@ -71,8 +71,11 @@ class MonitorEvent(BaseModel):
     event_id: str
     execution_id: str
     phase: str
-    lifecycle: Literal["started", "completed", "failed", "cancelled", "interrupted", "usage"]
+    lifecycle: Literal[
+        "started", "completed", "failed", "cancelled", "interrupted", "usage", "progress"
+    ]
     generation: int = 0
+    progress_message: str | None = None
     outcome: str | None = None
     apply: bool | None = None
     analysis: AnalysisSummary | None = None

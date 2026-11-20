@@ -253,3 +253,60 @@ it("shows discovery facts and only the recipe from the latest migrate visit", as
   expect(screen.queryByText("Old recipe")).toBeNull();
   expect(screen.queryByText("Another planned recipe")).toBeNull();
 });
+
+it("retains timestamped analysis progress in activity history after completion", async () => {
+  const run: Run = {
+    run_id: "a".repeat(32),
+    profile: "Full migration",
+    kind: "modernization",
+    parent_run_id: null,
+    parent_execution_id: null,
+    status: "completed",
+    first_seen: null,
+    last_seen: null,
+    event_count: 3,
+    diagnostics: [],
+  };
+  const base = {
+    schema_version: 1 as const,
+    run_id: run.run_id,
+    execution_id: "analysis",
+    phase: "analyze",
+    generation: 0,
+    timestamp: "2026-11-20T17:00:00Z",
+  };
+  const snapshot: Snapshot = {
+    run,
+    cursor: 3,
+    diagnostics: [],
+    topology: {
+      kind: "modernization",
+      version: "1",
+      historical: true,
+      nodes: [],
+      edges: [],
+    },
+    events: [
+      { ...base, sequence: 1, event_id: "start", lifecycle: "started" },
+      {
+        ...base,
+        sequence: 2,
+        event_id: "progress",
+        lifecycle: "progress",
+        progress_message: "Starting SonarQube",
+      },
+      { ...base, sequence: 3, event_id: "end", lifecycle: "completed" },
+    ],
+  };
+  vi.stubGlobal("EventSource", Stream);
+  vi.stubGlobal("fetch", async (path: string) => ({
+    ok: true,
+    json: async () =>
+      path === "/api/runs" ? { runs: [run], diagnostics: [] } : snapshot,
+  }));
+  render(<App />);
+  const message = await screen.findByText("Starting SonarQube");
+  const row = message.closest("button");
+  expect(row?.querySelector(".event-time")?.textContent).not.toBe("");
+  expect(row?.querySelector(".event-phase")?.textContent).toContain("analyze");
+});

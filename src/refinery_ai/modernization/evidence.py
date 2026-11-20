@@ -14,6 +14,7 @@ from refinery_ai.models import DiscoverySnapshot
 from refinery_ai.modernization.models import AnalysisAvailability, Contract, EvidenceReference
 from refinery_ai.modernization.policy import ModePolicy
 from refinery_ai.profile_run import dependency_inputs_fingerprint
+from refinery_ai.progress import report_progress
 
 
 class ProjectEvidence(Contract):
@@ -69,6 +70,7 @@ def source_fingerprint(repository: Path, state_directory: Path = Path(".refinery
 
 def collect_evidence(repository: Path, policy: ModePolicy, settings: Settings) -> ProjectEvidence:
     root = repository.expanduser().resolve()
+    report_progress("Discovering project")
     snapshot = discover(root)
     result = ProjectEvidence(
         snapshot=snapshot,

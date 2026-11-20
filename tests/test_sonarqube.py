@@ -113,9 +113,7 @@ def test_scanner_uses_shell_for_non_executable_maven_wrapper(tmp_path: Path) -> 
     repository = maven_repository(tmp_path)
     (repository / "mvnw").touch()
     context = SonarScannerContext(repository, "http://127.0.0.1:9000", "secret", "key")
-    runner = ScannerRunner(
-        "5.5.0.6356", "7.2.2.6593", timeout_seconds=20, output_limit=1000
-    )
+    runner = ScannerRunner("5.5.0.6356", "7.2.2.6593", timeout_seconds=20, output_limit=1000)
 
     command, _ = runner.command(context, discover(repository))
 
@@ -377,3 +375,68 @@ def test_real_temporary_sonarqube_analysis(tmp_path: Path) -> None:
     assert sonar.metrics["serverVersion"] == "26.8.0.126808"
     assert float(sonar.metrics["ncloc"]) > 0
     assert assessment.completeness >= 0.55
+
+
+def test_sonar_reports_stages_before_slow_operations(tmp_path):
+    from types import SimpleNamespace
+
+    from refinery_ai.progress import capture_progress
+
+    messages = []
+
+    class Container:
+        def __init__(self, *args):
+            pass
+
+        def __enter__(self):
+            assert messages[-1] == "Starting SonarQube"
+            return SimpleNamespace(image_digest="image", url="http://local")
+
+        def __exit__(self, *args):
+            pass
+
+        def running(self):
+            return True
+
+    class Client:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def wait_ready(self, *args, **kwargs):
+            assert messages[-1] == "Waiting for SonarQube to become ready"
+
+        def change_admin_password(self, password):
+            pass
+
+        def generate_token(self, *args, **kwargs):
+            return "secret-not-for-progress"
+
+        def server_version(self):
+            return "test"
+
+        def wait_for_task(self, *args):
+            assert messages[-1] == "Waiting for SonarQube analysis results"
+            return "analysis"
+
+        def measures(self, *args):
+            return {}
+
+        def issues(self, *args):
+            assert messages[-1] == "Collecting SonarQube findings"
+            return []
+
+        def quality_profiles(self, *args):
+            return []
+
+    class Scanner:
+        def scan(self, *args):
+            assert messages[-1] == "Scanning with SonarQube"
+            return "task", {}
+
+    with capture_progress(messages.append):
+        result = SonarQubeAnalyzer(
+            "id", sonar_options(), container_type=Container, client_type=Client, scanner=Scanner()
+        ).analyze(tmp_path, discover(tmp_path))
+    assert result.status == AnalyzerStatus.COMPLETED
+    assert len(messages) == 5
+    assert not any("secret" in message for message in messages)

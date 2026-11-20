@@ -85,3 +85,64 @@ it.each(["profile", "modernization"] as const)(
     expect(select).toHaveBeenCalledWith("migrate");
   },
 );
+
+it("shows current analysis activity and clears it on completion", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const start = {
+    schema_version: 1 as const,
+    run_id: "parent",
+    event_id: "start",
+    execution_id: "visit",
+    sequence: 1,
+    timestamp: "2026-11-20T00:00:00Z",
+    phase: "analyze",
+    lifecycle: "started" as const,
+    generation: 0,
+  };
+  const state = applyEvents(emptyState(), [
+    start,
+    {
+      ...start,
+      event_id: "progress",
+      sequence: 2,
+      lifecycle: "progress",
+      progress_message: "Starting SonarQube",
+    },
+  ]);
+  const props = {
+    topology: {
+      kind: "modernization" as const,
+      version: "1",
+      historical: true,
+      nodes: [{ id: "analyze", label: "Analyze" }],
+      edges: [],
+    },
+    selected: null,
+    onSelect: () => {},
+    childrenByNode: {},
+  };
+  const view = render(<WorkflowGraph {...props} state={state} />);
+  expect(screen.getByText("Starting SonarQube")).toBeTruthy();
+  expect(screen.getByText("1 visit")).toBeTruthy();
+  view.rerender(
+    <WorkflowGraph
+      {...props}
+      state={applyEvents(state, [
+        {
+          ...start,
+          sequence: 3,
+          event_id: "done",
+          lifecycle: "completed",
+        },
+      ])}
+    />,
+  );
+  expect(screen.queryByText("Starting SonarQube")).toBeNull();
+});

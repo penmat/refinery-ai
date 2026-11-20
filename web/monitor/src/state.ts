@@ -30,8 +30,15 @@ export interface MonitorEvent {
   execution_id: string;
   phase: string;
   lifecycle:
-    "started" | "completed" | "failed" | "cancelled" | "interrupted" | "usage";
+    | "started"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | "interrupted"
+    | "usage"
+    | "progress";
   generation: number;
+  progress_message?: string | null;
   outcome?: string | null;
   analysis?: AnalysisSummary | null;
   child_run_id?: string | null;
@@ -155,9 +162,23 @@ export function applyEvents(state: State, events: MonitorEvent[]): State {
     next.cursor = event.sequence;
     next.events.push(event);
     if (event.lifecycle === "usage") continue;
+    if (event.lifecycle === "progress") {
+      const visit = next.visits[event.execution_id];
+      if (
+        visit?.lifecycle === "started" &&
+        visit.generation === event.generation
+      ) {
+        next.visits[event.execution_id] = {
+          ...visit,
+          progress_message: event.progress_message,
+        };
+      }
+      continue;
+    }
     next.visits[event.execution_id] = {
       ...next.visits[event.execution_id],
       ...event,
+      progress_message: null,
     };
   }
   return next;

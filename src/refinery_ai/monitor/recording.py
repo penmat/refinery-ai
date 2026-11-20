@@ -140,9 +140,12 @@ class ProfileReporter:
     def emit(
         self,
         phase: str,
-        lifecycle: Literal["started", "completed", "failed", "cancelled", "interrupted", "usage"],
+        lifecycle: Literal[
+            "started", "completed", "failed", "cancelled", "interrupted", "usage", "progress"
+        ],
         execution_id: str,
         *,
+        progress_message: str | None = None,
         outcome: str | None = None,
         generation: int | None = None,
         analysis: AnalysisSummary | None = None,
@@ -167,6 +170,7 @@ class ProfileReporter:
             lifecycle=lifecycle,
             generation=self.generation if generation is None else generation,
             profile=self.profile,
+            progress_message=progress_message,
             outcome=outcome,
             analysis=analysis,
             child_run_id=child_run_id,

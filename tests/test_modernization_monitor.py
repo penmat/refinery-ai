@@ -149,6 +149,7 @@ def test_dangling_visit_closes_in_its_original_generation(tmp_path):
     IntentPlanStore(tmp_path).save(plan)
     reporter = ProfileReporter(tmp_path / ".refinery", plan.plan_id, "full", kind="modernization")
     reporter.emit("analyze", "started", "old")
+    reporter.emit("analyze", "progress", "old", progress_message="Starting SonarQube")
     reporter.close()
     ModernizationRunner(
         tmp_path, Settings(), collect=lambda: evidence(tmp_path), verify_final=lambda: True
@@ -156,3 +157,34 @@ def test_dangling_visit_closes_in_its_original_generation(tmp_path):
     events = JournalCatalog(tmp_path, Settings().state_directory).snapshot(plan.plan_id).events
     assert {e.generation for e in events if e.execution_id == "old"} == {0}
     assert any(e.lifecycle == "interrupted" and e.execution_id == "old" for e in events)
+
+
+def test_analysis_progress_is_visible_before_collection_returns(tmp_path):
+    from refinery_ai.progress import report_progress
+
+    plan = intent(tmp_path)
+    IntentPlanStore(tmp_path).save(plan)
+    catalog = JournalCatalog(tmp_path, Settings().state_directory)
+
+    def collect():
+        report_progress("Analyzing dependencies")
+        snapshot = catalog.snapshot(plan.plan_id)
+        update = snapshot.events[-1]
+        assert update.lifecycle == "progress"
+        assert update.progress_message == "Analyzing dependencies"
+        start = next(e for e in reversed(snapshot.events) if e.lifecycle == "started")
+        assert (update.phase, update.execution_id, update.generation) == (
+            start.phase,
+            start.execution_id,
+            start.generation,
+        )
+        assert start.phase == "analyze"
+        return evidence(tmp_path)
+
+    result = ModernizationRunner(
+        tmp_path, Settings(), collect=collect, verify_final=lambda: True
+    ).run(plan.plan_id, apply=True)
+    assert result.status == "completed"
+    before = len(catalog.snapshot(plan.plan_id).events)
+    report_progress("Outside graph")
+    assert len(catalog.snapshot(plan.plan_id).events) == before

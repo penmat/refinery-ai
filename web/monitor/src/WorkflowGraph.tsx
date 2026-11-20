@@ -77,6 +77,11 @@ function WorkflowNode({ data }: NodeProps) {
           )}
         </div>
       )}
+      {data.progressMessage ? (
+        <div className="node-migration-context" aria-live="polite">
+          <span>{String(data.progressMessage)}</span>
+        </div>
+      ) : null}
       {!data.showHistory && (data.caption || data.migrationName) ? (
         <div
           className="node-migration-context"
@@ -158,6 +163,9 @@ export function WorkflowGraph({
             ? "End"
             : label(n.id),
       status: nodeStatus(state, n.id),
+      progressMessage: Object.values(state.visits)
+        .filter((visit) => visit.phase === n.id)
+        .sort((a, b) => b.sequence - a.sequence)[0]?.progress_message,
       visits: state.events.filter(
         (e) => e.phase === n.id && e.lifecycle === "started",
       ).length,

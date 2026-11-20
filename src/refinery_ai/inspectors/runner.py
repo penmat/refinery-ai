@@ -14,6 +14,7 @@ from refinery_ai.inspectors.contracts import (
 from refinery_ai.inspectors.registry import InspectorRegistry
 from refinery_ai.logging import get_logger
 from refinery_ai.models import DiscoverySnapshot
+from refinery_ai.progress import report_progress
 
 logger = get_logger(__name__)
 
@@ -38,12 +39,22 @@ class InspectionRunner[InspectionResultT]:
         snapshot: DiscoverySnapshot | None = None,
     ) -> InspectionBundle[InspectionResultT]:
         root = repository.expanduser().resolve()
+        if snapshot is None:
+            report_progress("Discovering project")
         selected_snapshot = snapshot or self.discoverer(root)
         if selected_snapshot.repository.resolve() != root:
             raise ValueError("Discovery snapshot does not belong to the inspected repository")
         request = InspectionRequest(repository=root, snapshot=selected_snapshot)
         results: dict[str, InspectionResultT] = {}
         for inspector in self.registry.select(names):
+            messages = {
+                "dependencies": "Analyzing dependencies",
+                "platform": "Analyzing platform",
+                "source": "Analyzing source",
+                "build": "Analyzing build configuration",
+            }
+            if inspector.name in messages:
+                report_progress(messages[inspector.name])
             logger.info("Running inspector: %s", inspector.name)
             results[inspector.name] = inspector.inspect(request)
             logger.info("Completed inspector: %s", inspector.name)
