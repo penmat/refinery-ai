@@ -86,3 +86,91 @@ def test_planner_source_objective_survives_resolver_handoff(tmp_path, monkeypatc
     assert handoff.spring_boot_version == "3.5.16"
     assert handoff.objectives[0].category == "source"
     assert handoff.objectives[0].completion.finding_ids == ["java:S6126"]
+
+
+def test_large_analysis_is_not_inlined_and_remains_available(tmp_path, monkeypatch):
+    import json
+
+    from refinery_ai.agents.modernization import LangGraphDestinationPlanner
+    from refinery_ai.config import Settings
+    from refinery_ai.models import BuildSystem, DiscoverySnapshot
+    from refinery_ai.modernization.evidence import ProjectEvidence
+    from refinery_ai.modernization.models import EvidenceReference
+    from refinery_ai.modernization.resolver import IntentResolutionRequest
+    from refinery_ai.recipes.catalog import RecipeCatalogSession
+
+    detail = json.dumps(
+        {
+            "tool": {"metadata": {"advisory": "large advisory " * 100000}},
+            "findings": [{"rule": "java:S6126", "message": "Use text blocks"}] * 1000,
+        }
+    )
+    evidence = ProjectEvidence(
+        snapshot=DiscoverySnapshot(repository=tmp_path, build_system=BuildSystem.MAVEN),
+        revision="abc",
+        build_fingerprint="b",
+        source_fingerprint="s",
+        references=[EvidenceReference(id="sonarqube", source="sonarqube", detail=detail)],
+        findings={"sonarqube": ["java:S6126"] * 10000},
+        vulnerabilities={"example": [{"details": detail}]},
+    )
+    original = evidence.model_dump_json()
+    from refinery_ai.recipes.sources import RecipeSource
+
+    catalog = RecipeCatalogSession(
+        [
+            RecipeSource(
+                recipe="example.Source",
+                display_name="Source",
+                description="Source recipe",
+                repository="example/source",
+                file_path="source.yml",
+                artifact="org.example:source:1.2.3",
+            )
+        ]
+    )
+
+    def create_agent(model, **kwargs):
+        tools = {tool.__name__: tool for tool in kwargs["tools"]}
+
+        class Agent:
+            def invoke(self, inputs, config):
+                content = inputs["messages"][0]["content"]
+                assert len(content) < 20000
+                payload = json.loads(content)
+                assert payload["evidence"]["findings"]["sonarqube"] == ["java:S6126"]
+                assert payload["evidence"]["references"][0]["id"] == "sonarqube"
+                recipe = tools["get_recipe"]("example.Source")
+                assert recipe["artifact"] == "org.example:source:1.2.3"
+                assert "example.Source" in catalog.inspected_recipes
+                assert tools["get_recipe"]("unknown") is None
+                read = tools["read_evidence"]
+                first = read("sonarqube")
+                assert "Use text blocks" in first["text"]
+                assert first["next_offset"] > 0
+                second = read("sonarqube", first["next_offset"])
+                assert second["offset"] == first["next_offset"]
+                total = len(json.dumps(recipe)) + len(first["text"]) + len(second["text"])
+                for _ in range(30):
+                    total += len(read("sonarqube")["text"])
+                assert total <= 24000
+                catalog.inspected_recipes.clear()
+                assert "error" in tools["get_recipe"]("example.Source")
+                assert "example.Source" not in catalog.inspected_recipes
+                assert read("missing")["text"] == ""
+                with pytest.raises(ValueError):
+                    read("sonarqube", -1)
+                return {"structured_response": {"rationale": "Grounded destination"}}
+
+        return Agent()
+
+    monkeypatch.setattr("refinery_ai.agents.modernization.create_agent", create_agent)
+    monkeypatch.setattr(
+        "refinery_ai.agents.modernization._planning_model", lambda *a, **kw: object()
+    )
+    LangGraphDestinationPlanner(Settings(), catalog).resolve(
+        IntentResolutionRequest(
+            evidence=evidence, mode="full", requested_jdk=21, framework_candidates=[]
+        )
+    )
+    assert evidence.model_dump_json() == original
