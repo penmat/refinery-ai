@@ -34,6 +34,8 @@ class RecipeIndexEntry(RecipeSummary):
 class RecipeDetail(RecipeSummary):
     file_path: str
     recipe_list: list[str | dict[str, Any]] = Field(default_factory=list)
+    preconditions: list[str | dict[str, Any]] = Field(default_factory=list)
+    definition: dict[str, Any] = Field(default_factory=dict)
 
 
 def _category(source: RecipeSource) -> str:
@@ -128,6 +130,8 @@ class RecipeCatalogSession:
             **self._summary(source).model_dump(),
             file_path=source.file_path,
             recipe_list=source.recipe_list,
+            preconditions=source.preconditions,
+            definition=source.definition,
         )
 
     def _allow(self, sources: list[RecipeSource]) -> None:

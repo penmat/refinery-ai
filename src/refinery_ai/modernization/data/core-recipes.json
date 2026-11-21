@@ -217,5 +217,34 @@
     "source_revision": "policy-1",
     "artifact": "org.openrewrite.recipe:rewrite-migrate-java:3.42.1",
     "recipe_list": []
+  },
+  {
+    "recipe": "refinery.PrepareJavaFramework",
+    "display_name": "Prepare Java framework compatibility",
+    "description": "Upgrade the framework to a pinned bridge before changing Java bytecode.",
+    "repository": "refinery",
+    "file_path": "src/refinery_ai/modernization/transformations.py",
+    "source_revision": "policy-1",
+    "artifact": "org.openrewrite.recipe:rewrite-migrate-java:3.42.1",
+    "recipe_list": []
+  },
+  {
+    "recipe": "org.openrewrite.maven.UpgradePluginVersion",
+    "display_name": "Upgrade Maven plugin version",
+    "description": "Upgrade an existing Maven plugin to an exact version.",
+    "repository": "openrewrite/rewrite",
+    "file_path": "rewrite-maven/META-INF/rewrite/recipes.csv",
+    "artifact": "org.openrewrite:rewrite-maven:8.90.2",
+    "recipe_list": []
+  },
+  {
+    "recipe": "refinery.PrepareJavaTooling",
+    "display_name": "Prepare Java tooling",
+    "description": "Execute the pinned plugin-only prerequisite graph with original conditions preserved.",
+    "repository": "refinery",
+    "file_path": "src/refinery_ai/modernization/transformations.py",
+    "source_revision": "policy-1",
+    "artifact": "org.openrewrite.recipe:rewrite-migrate-java:3.42.1",
+    "recipe_list": []
   }
 ]

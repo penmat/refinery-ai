@@ -80,3 +80,39 @@ def test_bom_security_target_checks_owner_and_fresh_graph(tmp_path):
     assert check_objectives(plan, observed, [])[0].status == "satisfied"
     observed.owners["g:bom"]["version"] = "1.0"
     assert check_objectives(plan, observed, [])[0].status == "pending"
+
+
+def test_java_version_alone_cannot_skip_locked_source_migration(tmp_path):
+    from types import SimpleNamespace
+
+    from refinery_ai.models import RecipePriority, RecipeRecommendation
+
+    plan = intent(tmp_path)
+    step = plan.objectives[0].transformations[0]
+    step.recipe_lock = {
+        "original_recipe": step.recipe,
+        "active_recipe": "refinery.locked.Java21",
+        "documents": [],
+        "selections": [],
+    }
+    observed = evidence(tmp_path, java="21")
+    assert check_objectives(plan, observed, [])[0].status == "pending"
+    recipe = RecipeRecommendation(
+        recipe=step.recipe,
+        recipe_artifact=step.artifact,
+        recipe_lock=step.recipe_lock,
+        objective_id="java",
+        reason="Java",
+        evidence=["discovery"],
+        expected_benefit="Java",
+        priority=RecipePriority.HIGH,
+        confidence=1,
+    )
+    receipt = SimpleNamespace(
+        recipe=recipe,
+        execution=SimpleNamespace(green=True),
+        verification=SimpleNamespace(green=True),
+    )
+    assert check_objectives(plan, observed, [receipt])[0].status == "satisfied"
+    recipe.recipe_lock = {**step.recipe_lock, "active_recipe": "changed"}
+    assert check_objectives(plan, observed, [receipt])[0].status == "pending"

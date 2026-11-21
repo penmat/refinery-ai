@@ -46,6 +46,7 @@ def plan_batch(
             step = RecipeRecommendation(
                 recipe=transformation.recipe,
                 recipe_artifact=transformation.artifact,
+                recipe_lock=transformation.recipe_lock,
                 options=transformation.options,
                 objective_id=objective.id,
                 reason=objective.rationale,
@@ -54,7 +55,9 @@ def plan_batch(
                 priority=RecipePriority.HIGH,
                 confidence=1,
             )
-            if objective.category != "source" or execution_identity(step) not in completed:
+            if (
+                objective.category != "source" and objective.completion.kind != "receipt"
+            ) or execution_identity(step) not in completed:
                 if len(steps) == 13:
                     break
                 steps.append(step)

@@ -42,7 +42,7 @@ description: Not a recipe
         "src/main/resources/META-INF/rewrite/java-version-21.yml",
     )
 
-    assert [recipe.model_dump() for recipe in recipes] == [
+    assert [recipe.model_dump(exclude={"definition"}) for recipe in recipes] == [
         {
             "recipe": "org.openrewrite.java.migrate.UpgradeToJava21",
             "display_name": "Migrate to Java 21",
@@ -50,6 +50,7 @@ description: Not a recipe
             "repository": "openrewrite/rewrite-migrate-java",
             "file_path": "src/main/resources/META-INF/rewrite/java-version-21.yml",
             "recipe_list": ["org.openrewrite.java.migrate.UpgradeToJava17"],
+            "preconditions": [],
             "source_revision": None,
             "artifact": None,
         }
@@ -140,6 +141,7 @@ def test_fetch_recipe_sources_uses_cache_without_contacting_upstream(
         lambda repository, timeout, verify_ssl: [_recipe(repository)],
     )
     expected = fetch_recipe_sources(cache_directory=tmp_path)
+
     def fail(repository: str, timeout: float, verify_ssl: bool) -> list[RecipeSource]:
         raise AssertionError("upstream should not be contacted when the cache is populated")
 

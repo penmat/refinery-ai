@@ -483,7 +483,21 @@ def test_retry_can_correct_resolver_owned_objective_category(tmp_path):
         Settings(),
         planner=CorrectingPlanner(),
         evidence=evidence(tmp_path),
-        catalog=RecipeCatalogSession([]),
+        catalog=RecipeCatalogSession(
+            [
+                RecipeSource(
+                    recipe="org.openrewrite.java.migrate.UpgradeToJava17",
+                    display_name="Java 17",
+                    description="Fixture full Java migration.",
+                    repository="openrewrite/rewrite-migrate-java",
+                    file_path="java17.yml",
+                    artifact="org.openrewrite.recipe:rewrite-migrate-java:3.42.1",
+                    recipe_list=[
+                        {"org.openrewrite.java.migrate.UpgradeJavaVersion": {"version": 17}}
+                    ],
+                )
+            ]
+        ),
     )
     assert not plan.blocked_reasons
     assert [objective.id for objective in plan.objectives] == ["java"]

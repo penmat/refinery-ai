@@ -27,7 +27,7 @@ RECIPE_RELEASES = {
     "openrewrite/rewrite-spring": "6.37.1",
 }
 TRANSIENT_HTTP_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
-RECIPE_CACHE_SCHEMA_VERSION = 3
+RECIPE_CACHE_SCHEMA_VERSION = 4
 
 
 def _ssl_context(verify_ssl: bool) -> ssl.SSLContext:
@@ -50,6 +50,8 @@ class RecipeSource(BaseModel):
     repository: str
     file_path: str
     recipe_list: list[str | dict[str, Any]] = Field(default_factory=list)
+    preconditions: list[str | dict[str, Any]] = Field(default_factory=list)
+    definition: dict[str, Any] = Field(default_factory=dict)
     source_revision: str | None = None
     artifact: str | None = None
 
@@ -78,6 +80,8 @@ def parse_recipe_yaml(
                 description=" ".join(description.split()),
                 repository=repository,
                 file_path=file_path,
+                preconditions=document.get("preconditions", []),
+                definition=document,
                 recipe_list=(
                     recipe_list
                     if isinstance(recipe_list, list)
@@ -212,9 +216,7 @@ def fetch_recipe_sources(
         repository_recipes: list[RecipeSource] | None = None
         for attempt in range(retry_attempts):
             try:
-                repository_recipes = _fetch_repository_recipes(
-                    repository, timeout, verify_ssl
-                )
+                repository_recipes = _fetch_repository_recipes(repository, timeout, verify_ssl)
                 failure = None
                 break
             except (HTTPError, URLError, TimeoutError) as error:

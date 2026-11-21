@@ -136,6 +136,7 @@ class RecipeRecommendation(BaseModel):
     execution_type: ExecutionType = ExecutionType.OPENREWRITE
     recipe: str
     recipe_artifact: str | None = None
+    recipe_lock: dict[str, Any] | None = None
     objective_id: str | None = None
     options: dict[str, str | int | bool] = Field(default_factory=dict)
     reason: str
@@ -148,6 +149,8 @@ class RecipeRecommendation(BaseModel):
     @model_serializer(mode="wrap")
     def legacy_serialization(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         result: dict[str, Any] = handler(self)
+        if self.recipe_lock is None:
+            result.pop("recipe_lock", None)
         if self.objective_id is None:
             result.pop("objective_id", None)
         if not self.options:

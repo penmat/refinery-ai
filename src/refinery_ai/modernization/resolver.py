@@ -193,7 +193,37 @@ def _resolve_intent_once(
 
     java_recipe = f"org.openrewrite.java.migrate.UpgradeBuildToJava{target_java}"
     java_steps: list[TransformationSpec] = []
-    if any(java_major(v.get("java")) != target_java for v in evidence.module_versions.values()):
+    prerequisites: list[ModernizationObjective] = []
+    if mode is ModernizationMode.FULL:
+        from refinery_ai.modernization.prerequisites import java_prerequisites, project_coordinates
+        from refinery_ai.recipes.locking import lock_recipe
+
+        java_recipe = f"org.openrewrite.java.migrate.UpgradeToJava{target_java}"
+        try:
+            locked = lock_recipe(
+                catalog,
+                java_recipe,
+                VersionCandidateProvider(root / settings.state_directory / "cache/versions"),
+                project_coordinates(evidence),
+            )
+            step = TransformationSpec(
+                recipe=java_recipe,
+                artifact=catalog.recipe_artifacts[java_recipe],
+                recipe_lock=locked.model_dump(mode="json"),
+            )
+            validate_transformation_scope(step, mode, catalog)
+            java_steps.append(step)
+            prerequisites = java_prerequisites(
+                evidence,
+                target_java,
+                choices.spring_boot_version or current_boot,
+                locked.model_dump(mode="json"),
+                lambda recipe, options: transformation(recipe, options=options),
+            )
+            objectives.extend(prerequisites)
+        except (ValueError, OSError) as error:
+            blocked.append(str(error))
+    elif any(java_major(v.get("java")) != target_java for v in evidence.module_versions.values()):
         try:
             java_steps.append(transformation(java_recipe))
         except ValueError as error:
@@ -201,6 +231,7 @@ def _resolve_intent_once(
     objectives.append(
         ModernizationObjective(
             id="java",
+            depends_on=[o.id for o in prerequisites],
             category="compatibility",
             rationale="Reach the requested JDK in every module",
             evidence_ids=["discovery"],
@@ -267,6 +298,7 @@ def _resolve_intent_once(
         objectives.append(
             ModernizationObjective(
                 id="spring-boot",
+                depends_on=["java"] if mode is ModernizationMode.FULL else [],
                 category="compatibility",
                 rationale=choices.rationale,
                 evidence_ids=target.evidence_ids,
@@ -304,6 +336,7 @@ def _resolve_intent_once(
             and all(
                 step.recipe in SOURCE_RECIPES
                 and SOURCE_RECIPES[step.recipe] <= target_java
+                and step.recipe_lock is None
                 and not step.options
                 and catalog.get(step.recipe) is not None
                 and step.artifact == catalog.recipe_artifacts[step.recipe]

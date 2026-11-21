@@ -4,10 +4,18 @@ import re
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 ObjectiveCategory = Literal["compatibility", "dependency", "source", "security"]
 
@@ -65,13 +73,22 @@ class TargetSelection(Contract):
 
 
 class TransformationSpec(Contract):
+    recipe_lock: dict[str, Any] | None = None
     recipe: str
     artifact: str
     options: dict[str, str | int | bool] = Field(default_factory=dict)
     effects: list[ObjectiveCategory] = Field(default_factory=_compatibility_effect)
 
+    @model_serializer(mode="wrap")
+    def legacy_serialization(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        result: dict[str, Any] = handler(self)
+        if self.recipe_lock is None:
+            result.pop("recipe_lock", None)
+        return result
+
 
 class CompletionPredicate(Contract):
+    modules: list[str] = Field(default_factory=list)
     kind: Literal["version", "receipt", "finding"]
     component: str | None = None
     version: str | None = None
@@ -79,6 +96,13 @@ class CompletionPredicate(Contract):
     analyzer: str | None = None
     finding_ids: list[str] = Field(default_factory=list)
     no_change_proves_satisfied: bool = False
+
+    @model_serializer(mode="wrap")
+    def legacy_serialization(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        result: dict[str, Any] = handler(self)
+        if not self.modules:
+            result.pop("modules", None)
+        return result
 
 
 class ModernizationObjective(Contract):

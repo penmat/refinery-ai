@@ -1,5 +1,6 @@
 """Mutable objective progress, never part of the saved destination digest."""
 
+import json
 from typing import Literal
 
 from pydantic import Field
@@ -78,14 +79,31 @@ def check_objectives(
             if r.recipe.objective_id == objective.id and r.verification.green and r.execution.green
         ]
         identities = {
-            (r.recipe.recipe, r.recipe.recipe_artifact, tuple(sorted(r.recipe.options.items())))
+            (
+                r.recipe.recipe,
+                r.recipe.recipe_artifact,
+                tuple(sorted(r.recipe.options.items())),
+                json.dumps(r.recipe.recipe_lock, sort_keys=True),
+            )
             for r in verified
         }
         expected = {
-            (t.recipe, t.artifact, tuple(sorted(t.options.items())))
+            (
+                t.recipe,
+                t.artifact,
+                tuple(sorted(t.options.items())),
+                json.dumps(t.recipe_lock, sort_keys=True),
+            )
             for t in objective.transformations
         }
-        if predicate.kind == "version" and target_ok:
+        if (
+            predicate.kind == "version"
+            and target_ok
+            and (
+                not any(t.recipe_lock is not None for t in objective.transformations)
+                or expected <= identities
+            )
+        ):
             status, reason = "satisfied", "Exact target verified in discovered modules"
         elif predicate.kind == "finding":
             if availability.get(predicate.analyzer or "") != "completed":
@@ -106,6 +124,25 @@ def check_objectives(
             and expected
             and expected <= identities
             and predicate.no_change_proves_satisfied
+            and (
+                predicate.component != "spring_boot"
+                or (
+                    bool(predicate.modules)
+                    and all(
+                        evidence.module_versions.get(module, {}).get("spring_boot")
+                        in {
+                            predicate.version,
+                            *(t.version for t in intent.targets if t.component == "spring_boot"),
+                        }
+                        for module in set(predicate.modules)
+                        | {
+                            name
+                            for name, values in evidence.module_versions.items()
+                            if values.get("spring_boot")
+                        }
+                    )
+                )
+            )
         ):
             status, reason = "satisfied", "Verified transformation receipts prove predicate"
         result.append(ObjectiveProgress(objective_id=objective.id, status=status, reason=reason))

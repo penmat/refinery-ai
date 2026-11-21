@@ -52,7 +52,22 @@ def validate_transformation_scope(
                                 exact_version(str(value))
                     inspect_versions(name, trail | {recipe})
 
-    inspect_versions(step.recipe, frozenset())
+    if step.recipe_lock is not None:
+        from refinery_ai.recipes.locking import LockedRecipe
+
+        locked = LockedRecipe.model_validate(step.recipe_lock)
+        if (
+            mode != "full"
+            or step.options
+            or locked.original_recipe != step.recipe
+            or not (
+                re.fullmatch(r"org\.openrewrite\.java\.migrate\.UpgradeToJava\d+", step.recipe)
+                or step.recipe == "refinery.PrepareJavaTooling"
+            )
+        ):
+            raise ValueError("Frozen recipes are only supported for full Java migrations")
+    else:
+        inspect_versions(step.recipe, frozenset())
     if mode == "minimal" and step.recipe != "refinery.UpgradeSpringBoot":
         if not re.fullmatch(r"org\.openrewrite\.java\.migrate\.UpgradeBuildToJava\d+", step.recipe):
             raise ValueError("Minimal requires a verified build-only transformation")
@@ -111,6 +126,7 @@ def validate_batch(batch: RecipePlan, intent: ModernizationIntentPlan) -> None:
         if objective is None or not any(
             t.recipe == step.recipe
             and t.options == step.options
+            and t.recipe_lock == step.recipe_lock
             and t.artifact == step.recipe_artifact
             for t in objective.transformations
         ):

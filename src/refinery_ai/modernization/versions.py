@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import ssl
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -10,6 +11,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import urlopen
+
+import certifi
 
 from refinery_ai.modernization.models import Contract, exact_version
 
@@ -22,7 +25,8 @@ class VersionCandidate(Contract):
 
 
 def fetch_metadata(url: str) -> str:
-    with urlopen(url, timeout=15) as response:
+    context = ssl.create_default_context(cafile=certifi.where())
+    with urlopen(url, timeout=15, context=context) as response:
         body = response.read(2_000_001)
     if len(body) > 2_000_000:
         raise ValueError("Repository metadata exceeds size limit")

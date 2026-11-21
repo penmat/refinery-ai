@@ -17,7 +17,7 @@ DEPENDENCY_RECIPES = frozenset(
 
 
 def validate_options(recipe: str, options: dict[str, str | int | bool]) -> None:
-    if recipe == "refinery.UpgradeSpringBoot":
+    if recipe in {"refinery.UpgradeSpringBoot", "refinery.PrepareJavaFramework"}:
         if set(options) != {"groupId", "artifactId", "newVersion", "migrateJakarta"}:
             raise ValueError("Unsupported framework options")
         if (
@@ -32,9 +32,10 @@ def validate_options(recipe: str, options: dict[str, str | int | bool]) -> None:
             {k: v for k, v in options.items() if k != "migrateJakarta"},
         )
         return
-    if not options and recipe not in DEPENDENCY_RECIPES:
+    version_recipes = DEPENDENCY_RECIPES | {"org.openrewrite.maven.UpgradePluginVersion"}
+    if not options and recipe not in version_recipes:
         return
-    if recipe not in DEPENDENCY_RECIPES or set(options) != {"groupId", "artifactId", "newVersion"}:
+    if recipe not in version_recipes or set(options) != {"groupId", "artifactId", "newVersion"}:
         raise ValueError("Unsupported recipe or option keys")
     for name in ("groupId", "artifactId"):
         value = options[name]
@@ -54,6 +55,7 @@ def execution_identity(step: RecipeRecommendation) -> str:
                 "artifact": step.recipe_artifact,
                 "options": step.options,
                 "objective_id": step.objective_id,
+                **({"recipe_lock": step.recipe_lock} if step.recipe_lock is not None else {}),
             },
             sort_keys=True,
         ).encode()
@@ -65,7 +67,7 @@ def recipe_entries(
 ) -> list[dict[str, dict[str, str | int | bool]]]:
     """Build the bounded, atomic wrapper for a saved transformation."""
     validate_options(recipe, options)
-    if recipe != "refinery.UpgradeSpringBoot":
+    if recipe not in {"refinery.UpgradeSpringBoot", "refinery.PrepareJavaFramework"}:
         return [{recipe: options}]
     pin = (
         "org.openrewrite.maven.UpgradeParentVersion"

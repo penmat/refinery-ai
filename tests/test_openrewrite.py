@@ -69,3 +69,47 @@ def test_nested_maven_project_runs_openrewrite_from_its_build_root(
 
     assert result.green
     assert working_directories == [backend]
+
+
+def test_executes_frozen_recipe_configuration(tmp_path, monkeypatch):
+    import yaml
+
+    lock = {
+        "original_recipe": "org.openrewrite.java.migrate.UpgradeToJava21",
+        "active_recipe": "refinery.locked.Java21",
+        "documents": [
+            {
+                "type": "specs.openrewrite.org/v1beta/recipe",
+                "name": "refinery.locked.Java21",
+                "displayName": "Locked Java 21",
+                "description": "Saved recipe.",
+                "recipeList": [
+                    {
+                        "org.openrewrite.maven.UpgradePluginVersion": {
+                            "groupId": "org.jacoco",
+                            "artifactId": "jacoco-maven-plugin",
+                            "newVersion": "0.8.11",
+                        }
+                    }
+                ],
+            }
+        ],
+        "selections": [],
+    }
+
+    def run(command, **kwargs):
+        config = Path(
+            next(a.split("=", 1)[1] for a in command if a.startswith("-Drewrite.configLocation="))
+        )
+        assert list(yaml.safe_load_all(config.read_text())) == lock["documents"]
+        assert "-Drewrite.activeRecipes=refinery.locked.Java21" in command
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    result = OpenRewriteAdapter().run(
+        DiscoverySnapshot(repository=tmp_path, build_system=BuildSystem.MAVEN),
+        lock["original_recipe"],
+        apply=True,
+        recipe_lock=lock,
+    )
+    assert result.green
