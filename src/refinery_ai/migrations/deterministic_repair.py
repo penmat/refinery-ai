@@ -1147,10 +1147,6 @@ def migrate_web_security_configurer_adapter(
         if "extends WebSecurityConfigurerAdapter" not in content:
             continue
         updated = content.replace(
-            "import org.springframework.security.config.annotation.authentication.builders."
-            "AuthenticationManagerBuilder;\n",
-            "",
-        ).replace(
             "import org.springframework.security.config.annotation.web.configuration."
             "WebSecurityConfigurerAdapter;\n",
             "import org.springframework.security.web.SecurityFilterChain;\n",
@@ -1187,6 +1183,24 @@ def migrate_web_security_configurer_adapter(
         updated, replacements = security_method.subn(replace_security_method, updated, count=1)
         if not replacements:
             continue
+        builder_import = (
+            "import org.springframework.security.config.annotation.authentication.builders."
+            "AuthenticationManagerBuilder;\n"
+        )
+        without_builder_import = updated.replace(builder_import, "")
+        if "AuthenticationManagerBuilder" not in without_builder_import:
+            updated = without_builder_import
+        bean_import = "import org.springframework.context.annotation.Bean;"
+        if bean_import not in updated:
+            first_import = re.search(r"(?m)^import\s+", updated)
+            if first_import is None:
+                continue
+            updated = (
+                updated[: first_import.start()]
+                + bean_import
+                + "\n"
+                + updated[first_import.start() :]
+            )
         path.write_text(updated)
         repaired.append(str(relative))
     return tuple(repaired)
@@ -1475,7 +1489,9 @@ def remove_legacy_global_method_security_inheritance(
             if body:
                 replacement += ",\n        " + body
             replacement += ")"
-            updated = updated[: method_security.start()] + replacement + updated[method_security.end() :]
+            updated = (
+                updated[: method_security.start()] + replacement + updated[method_security.end() :]
+            )
         if not replacements and updated == content:
             continue
         updated = legacy_import.sub("", updated, count=1)
@@ -1938,6 +1954,20 @@ def springdoc_repair_applicable(repository: Path, failure: VerificationResult) -
     )
 
 
+def _uses_boot3_security_repairs(step: RecipeRecommendation) -> bool:
+    if step.recipe == _BOOT_30_RECIPE:
+        return True
+    if step.recipe != "refinery.UpgradeSpringBoot":
+        return False
+    from refinery_ai.modernization.transformations import validate_options
+
+    try:
+        validate_options(step.recipe, step.options)
+    except ValueError:
+        return False
+    return bool(re.fullmatch(r"3\.\d+\.\d+", str(step.options["newVersion"])))
+
+
 class DeterministicMigrationRepairer:
     """Apply known, scoped migration repairs without invoking a model."""
 
@@ -2001,12 +2031,12 @@ class DeterministicMigrationRepairer:
         hibernate6_api_repairs = migrate_removed_hibernate6_apis(repository, failure)
         security_adapter_repairs = (
             migrate_web_security_configurer_adapter(repository, failure)
-            if step.recipe == _BOOT_30_RECIPE
+            if _uses_boot3_security_repairs(step)
             else ()
         )
         security_authentication_repairs = (
             finish_security_6_authentication_manager(repository, failure)
-            if step.recipe == _BOOT_30_RECIPE
+            if _uses_boot3_security_repairs(step)
             else ()
         )
         circular_reference_repairs = (

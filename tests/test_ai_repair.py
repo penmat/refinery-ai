@@ -1561,7 +1561,48 @@ def test_deterministic_repair_removes_conflicting_explicit_mockito(
     assert artifact not in pom.read_text()
 
 
-def test_deterministic_repair_migrates_security_adapter(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "recipe,options,applies",
+    [
+        ("org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0", {}, True),
+        *[
+            (
+                "refinery.UpgradeSpringBoot",
+                {
+                    "groupId": "org.springframework.boot",
+                    "artifactId": owner,
+                    "newVersion": "3.5.16",
+                    "migrateJakarta": jakarta,
+                },
+                True,
+            )
+            for owner in ("spring-boot-starter-parent", "spring-boot-dependencies")
+            for jakarta in (True, False)
+        ],
+        *[
+            (
+                recipe,
+                {
+                    "groupId": "org.springframework.boot",
+                    "artifactId": "spring-boot-starter-parent",
+                    "newVersion": version,
+                    "migrateJakarta": True,
+                },
+                False,
+            )
+            for recipe, version in (
+                ("refinery.UpgradeSpringBoot", "2.7.18"),
+                ("refinery.UpgradeSpringBoot", "4.0.0"),
+                ("refinery.UpgradeSpringBoot", "3.x"),
+                ("unrelated.Recipe", "3.5.16"),
+            )
+        ],
+        ("refinery.UpgradeSpringBoot", {}, False),
+    ],
+)
+def test_deterministic_repair_migrates_security_adapter(
+    tmp_path: Path, recipe, options, applies
+) -> None:
     source = tmp_path / "src/main/java/example/WebSecurityConfig.java"
     source.parent.mkdir(parents=True)
     source.write_text(
@@ -1589,7 +1630,8 @@ def test_deterministic_repair_migrates_security_adapter(tmp_path: Path) -> None:
         duration_seconds=0,
     )
     step = RecipeRecommendation(
-        recipe="org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0",
+        recipe=recipe,
+        options=options,
         reason="upgrade",
         evidence=["boot"],
         expected_benefit="Boot 3.0",
@@ -1598,7 +1640,11 @@ def test_deterministic_repair_migrates_security_adapter(tmp_path: Path) -> None:
     )
 
     assert springdoc_repair_applicable(tmp_path, failure)
-    assert DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
+    original = source.read_text()
+    assert DeterministicMigrationRepairer().repair(tmp_path, step, failure).green is applies
+    if not applies:
+        assert source.read_text() == original
+        return
     updated = source.read_text()
     assert "WebSecurityConfigurerAdapter" not in updated
     assert "SecurityFilterChain securityFilterChain" in updated
@@ -1606,8 +1652,47 @@ def test_deterministic_repair_migrates_security_adapter(tmp_path: Path) -> None:
     assert "return http.build();" in updated
 
 
+@pytest.mark.parametrize(
+    "recipe,options,applies",
+    [
+        ("org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0", {}, True),
+        *[
+            (
+                "refinery.UpgradeSpringBoot",
+                {
+                    "groupId": "org.springframework.boot",
+                    "artifactId": owner,
+                    "newVersion": "3.5.16",
+                    "migrateJakarta": jakarta,
+                },
+                True,
+            )
+            for owner in ("spring-boot-starter-parent", "spring-boot-dependencies")
+            for jakarta in (True, False)
+        ],
+        *[
+            (
+                recipe,
+                {
+                    "groupId": "org.springframework.boot",
+                    "artifactId": "spring-boot-starter-parent",
+                    "newVersion": version,
+                    "migrateJakarta": True,
+                },
+                False,
+            )
+            for recipe, version in (
+                ("refinery.UpgradeSpringBoot", "2.7.18"),
+                ("refinery.UpgradeSpringBoot", "4.0.0"),
+                ("refinery.UpgradeSpringBoot", "3.x"),
+                ("unrelated.Recipe", "3.5.16"),
+            )
+        ],
+        ("refinery.UpgradeSpringBoot", {}, False),
+    ],
+)
 def test_deterministic_repair_finishes_security_6_authentication_manager(
-    tmp_path: Path,
+    tmp_path: Path, recipe, options, applies
 ) -> None:
     source = tmp_path / "src/main/java/example/SecurityConfig.java"
     source.parent.mkdir(parents=True)
@@ -1637,7 +1722,8 @@ def test_deterministic_repair_finishes_security_6_authentication_manager(
         duration_seconds=0,
     )
     step = RecipeRecommendation(
-        recipe="org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0",
+        recipe=recipe,
+        options=options,
         reason="upgrade",
         evidence=["boot"],
         expected_benefit="Boot 3.0",
@@ -1646,7 +1732,11 @@ def test_deterministic_repair_finishes_security_6_authentication_manager(
     )
 
     assert springdoc_repair_applicable(tmp_path, failure)
-    assert DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
+    original = source.read_text()
+    assert DeterministicMigrationRepairer().repair(tmp_path, step, failure).green is applies
+    if not applies:
+        assert source.read_text() == original
+        return
     updated = source.read_text()
     assert "AuthenticationManagerBuilder" not in updated
     assert "BeanIds" not in updated
@@ -2445,3 +2535,53 @@ def test_boot3_repair_does_not_rewrite_jdbc_sql_and_can_restore_old_damage(
     )
 
     assert "WHERE pet_id=" in jdbc.read_text()
+
+
+def test_wrapper_security_repair_preserves_authentication_hook_import(tmp_path: Path) -> None:
+    source = tmp_path / "SecurityConfig.java"
+    builder_import = (
+        "import org.springframework.security.config.annotation.authentication.builders."
+        "AuthenticationManagerBuilder;\n"
+    )
+    source.write_text(
+        builder_import
+        + "import org.springframework.security.config.annotation.web.builders.HttpSecurity;\n"
+        + "import org.springframework.security.config.annotation.web.configuration."
+        "WebSecurityConfigurerAdapter;\n"
+        "class SecurityConfig extends WebSecurityConfigurerAdapter {\n"
+        " @Override\n"
+        " protected void configure(HttpSecurity http) throws Exception {\n"
+        "  http.authorizeRequests().anyRequest().authenticated();\n"
+        " }\n"
+        " public void configureGlobal(AuthenticationManagerBuilder auth) throws Exception {\n"
+        "  auth.jdbcAuthentication().dataSource(dataSource);\n"
+        " }\n"
+        "}\n"
+    )
+    step = RecipeRecommendation(
+        recipe="refinery.UpgradeSpringBoot",
+        options={
+            "groupId": "org.springframework.boot",
+            "artifactId": "spring-boot-starter-parent",
+            "newVersion": "3.5.16",
+            "migrateJakarta": True,
+        },
+        reason="upgrade",
+        evidence=["boot"],
+        expected_benefit="Boot 3",
+        priority="high",
+        confidence=1,
+    )
+    failure = VerificationResult(
+        command=["mvn", "test"],
+        exit_code=1,
+        stderr="cannot find symbol: class WebSecurityConfigurerAdapter",
+        duration_seconds=0,
+    )
+    assert DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
+    updated = source.read_text()
+    assert builder_import in updated
+    assert "import org.springframework.context.annotation.Bean;" in updated
+    assert "configureGlobal(AuthenticationManagerBuilder auth)" in updated
+    assert "auth.jdbcAuthentication().dataSource(dataSource);" in updated
+    assert "return http.build();" in updated
