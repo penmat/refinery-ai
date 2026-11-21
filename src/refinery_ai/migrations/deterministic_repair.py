@@ -355,6 +355,11 @@ def configure_openapi_generator_for_springdoc(
     if "openapi-generator-maven-plugin" not in content:
         return False
     if needs_newer_springdoc:
+        from refinery_ai.discovery import discover
+
+        if (discover(repository).spring_boot_version or "").startswith("3."):
+            # Boot 3 needs the planned Springdoc 2/Jakarta stack, not this Boot 2 repair.
+            return False
         springdoc_dependency = re.compile(
             r"(?P<prefix><dependency>\s*"
             r"<groupId>\s*org\.springdoc\s*</groupId>\s*"
@@ -1610,6 +1615,11 @@ def configure_boot3_test_compatibility(
                 r'@\1Mapping(value = {"", "/"}',
                 content,
             )
+            updated = re.sub(
+                r'@RequestMapping\(value\s*=\s*""([^)]*\))(?=\s*public\s+(?!class\b|interface\b|record\b|enum\b)[\w<>?,.\s]+\s+\w+\s*\()',
+                r'@RequestMapping(value = {"", "/"}\1',
+                updated,
+            )
             if updated != content:
                 path.write_text(updated)
                 repairs.append(
@@ -2081,6 +2091,13 @@ class DeterministicMigrationRepairer:
             or fastjson_repairs
             or milton_repairs
         ):
+            diagnostic = f"{failure.stdout}\n{failure.stderr}"
+            if _MISSING_SCHEMA_REQUIRED_MODE in diagnostic:
+                from refinery_ai.discovery import discover
+
+                if (discover(repository).spring_boot_version or "").startswith("3."):
+                    return _result(1, "Boot 3 requires a compatible Springdoc 2/Jakarta Swagger "
+                                   "stack; generate a new documentation migration plan")
             return _result(1, "No deterministic migration repair matched the failure")
         if validation_repaired:
             return _result(

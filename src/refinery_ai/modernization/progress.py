@@ -84,6 +84,7 @@ def check_objectives(
                 r.recipe.recipe_artifact,
                 tuple(sorted(r.recipe.options.items())),
                 json.dumps(r.recipe.recipe_lock, sort_keys=True),
+                json.dumps(getattr(r.recipe, "documentation", None), sort_keys=True),
             )
             for r in verified
         }
@@ -93,6 +94,7 @@ def check_objectives(
                 t.artifact,
                 tuple(sorted(t.options.items())),
                 json.dumps(t.recipe_lock, sort_keys=True),
+                json.dumps(t.documentation, sort_keys=True),
             )
             for t in objective.transformations
         }
@@ -100,7 +102,10 @@ def check_objectives(
             predicate.kind == "version"
             and target_ok
             and (
-                not any(t.recipe_lock is not None for t in objective.transformations)
+                not any(
+                    t.recipe_lock is not None or t.documentation is not None
+                    for t in objective.transformations
+                )
                 or expected <= identities
             )
         ):

@@ -259,7 +259,20 @@ def _resolve_intent_once(
         )
         targets.append(target)
         steps = []
-        if selected_boot != current_boot:
+        documentation_step = None
+        if mode is ModernizationMode.FULL:
+            from refinery_ai.modernization.documentation import plan_documentation_upgrade
+
+            try:
+                documentation_step = plan_documentation_upgrade(
+                    evidence,
+                    selected_boot,
+                    catalog,
+                    VersionCandidateProvider(root / settings.state_directory / "cache/versions"),
+                )
+            except (ValueError, OSError) as error:
+                blocked.append(str(error))
+        if selected_boot != current_boot or documentation_step is not None:
             selected_entry = next(
                 (e for e in compatibility.entries if e["version"] == selected_boot), None
             )
@@ -288,6 +301,8 @@ def _resolve_intent_once(
                         },
                     )
                 )
+                if documentation_step is not None:
+                    steps = [documentation_step]
                 limitations.append(
                     "Framework migration uses an exact owner upgrade and bounded "
                     "Jakarta namespace changes; additional API changes must pass "
@@ -337,6 +352,7 @@ def _resolve_intent_once(
                 step.recipe in SOURCE_RECIPES
                 and SOURCE_RECIPES[step.recipe] <= target_java
                 and step.recipe_lock is None
+                and step.documentation is None
                 and not step.options
                 and catalog.get(step.recipe) is not None
                 and step.artifact == catalog.recipe_artifacts[step.recipe]

@@ -47,6 +47,7 @@ def plan_batch(
                 recipe=transformation.recipe,
                 recipe_artifact=transformation.artifact,
                 recipe_lock=transformation.recipe_lock,
+                documentation=transformation.documentation,
                 options=transformation.options,
                 objective_id=objective.id,
                 reason=objective.rationale,

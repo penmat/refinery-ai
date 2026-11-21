@@ -28,6 +28,17 @@ def validate_transformation_scope(
         raise ValueError("Concrete recipe artifact required")
     exact_version(step.artifact.rsplit(":", 1)[1])
     validate_options(step.recipe, step.options)
+    if step.documentation is not None:
+        from refinery_ai.documentation_support import DocumentationPlan
+
+        saved = DocumentationPlan.model_validate(step.documentation)
+        if (
+            mode != "full"
+            or step.recipe != "refinery.UpgradeSpringBoot"
+            or step.recipe_lock is not None
+            or step.options.get("newVersion") != saved.target_boot
+        ):
+            raise ValueError("Documentation migration is outside the saved full-mode Boot target")
     if step.recipe not in catalog.inspected_recipes:
         raise ValueError(f"Recipe composition not inspected: {step.recipe}")
     if catalog.get(step.recipe) is None:
@@ -127,6 +138,7 @@ def validate_batch(batch: RecipePlan, intent: ModernizationIntentPlan) -> None:
             t.recipe == step.recipe
             and t.options == step.options
             and t.recipe_lock == step.recipe_lock
+            and t.documentation == step.documentation
             and t.artifact == step.recipe_artifact
             for t in objective.transformations
         ):

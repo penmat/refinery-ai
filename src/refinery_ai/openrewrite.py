@@ -58,11 +58,53 @@ class OpenRewriteAdapter:
         environment: dict[str, str] | None = None,
         options: dict[str, str | int | bool] | None = None,
         recipe_lock: dict[str, Any] | None = None,
+        documentation: dict[str, Any] | None = None,
     ) -> VerificationResult:
         """Run a recipe in preview mode unless applying was explicitly requested."""
 
         if recipe not in self.allowed_recipes:
             raise ValueError(f"Recipe is not allowlisted: {recipe}")
+        if documentation is not None:
+            from refinery_ai.documentation_support import (
+                DocumentationPlan,
+                prepare_documentation_edits,
+            )
+            from refinery_ai.modernization.transformations import validate_options
+
+            saved = DocumentationPlan.model_validate(documentation)
+            if recipe != "refinery.UpgradeSpringBoot" or recipe_lock is not None:
+                raise ValueError("Documentation migration requires the bounded Boot wrapper")
+            validate_options(recipe, options or {})
+            if (options or {}).get("newVersion") != saved.target_boot:
+                raise ValueError("Documentation target differs from the Boot target")
+            root = snapshot.repository
+            prepare_documentation_edits(root, documentation)  # fail before invoking OpenRewrite
+            result = self.run(
+                snapshot,
+                recipe,
+                apply=apply,
+                timeout=timeout,
+                recipe_artifact=recipe_artifact,
+                environment=environment,
+                options=options,
+            )
+            if not result.green or not apply:
+                return result
+            try:
+                changes = prepare_documentation_edits(root, documentation)
+            except (ValueError, OSError) as error:
+                return result.model_copy(update={"exit_code": 1, "stderr": str(error)})
+            originals = {path: path.read_text() for path in changes}
+            try:
+                for path, content in changes.items():
+                    path.write_text(content)
+            except OSError:
+                for path, content in originals.items():
+                    path.write_text(content)
+                raise
+            return result.model_copy(
+                update={"stdout": result.stdout + "\nApplied saved MVC documentation migration"}
+            )
         if recipe_lock is not None:
             from refinery_ai.recipes.locking import LockedRecipe
 

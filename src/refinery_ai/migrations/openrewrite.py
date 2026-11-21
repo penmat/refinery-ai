@@ -26,6 +26,7 @@ class OpenRewriteMigrationRunner:
             recipe_artifact=step.recipe_artifact or _infer_recipe_artifact(step.recipe),
             environment=environment,
             **({"options": step.options} if step.options else {}),
+            **({"documentation": step.documentation} if step.documentation is not None else {}),
             **({"recipe_lock": step.recipe_lock} if step.recipe_lock is not None else {}),
         )
 

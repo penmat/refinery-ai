@@ -55,6 +55,7 @@ def execution_identity(step: RecipeRecommendation) -> str:
                 "artifact": step.recipe_artifact,
                 "options": step.options,
                 "objective_id": step.objective_id,
+                **({"documentation": step.documentation} if step.documentation is not None else {}),
                 **({"recipe_lock": step.recipe_lock} if step.recipe_lock is not None else {}),
             },
             sort_keys=True,
