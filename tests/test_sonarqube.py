@@ -440,3 +440,57 @@ def test_sonar_reports_stages_before_slow_operations(tmp_path):
     assert result.status == AnalyzerStatus.COMPLETED
     assert len(messages) == 5
     assert not any("secret" in message for message in messages)
+
+
+def test_interrupted_container_start_cleans_up_after_docker_started():
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        if command[:2] == ["docker", "port"]:
+            raise KeyboardInterrupt()
+        return completed(command, out="ok")
+
+    container = SonarQubeContainer("interrupted-start", DockerOptions("image", 10, 0.01), run=run)
+    with pytest.raises(KeyboardInterrupt), container:
+        pytest.fail("Startup should be interrupted")
+    assert ["docker", "rm", "--force", "--volumes", container.name] in commands
+
+
+def test_container_cleanup_reports_docker_removal_failure():
+    container = SonarQubeContainer(
+        "cleanup-failure",
+        DockerOptions("image", 10, 0.01),
+        run=lambda command, **kwargs: completed(command, 1, err="daemon refused removal"),
+    )
+    with pytest.raises(SonarQubeError, match="Unable to remove SonarQube"):
+        container.cleanup()
+
+
+@pytest.mark.parametrize("error", [KeyboardInterrupt, subprocess.TimeoutExpired])
+@pytest.mark.parametrize("owned", [True, False])
+def test_ambiguous_launch_cleans_only_owned_container(error, owned):
+    commands = []
+    label = None
+
+    def run(command, **kwargs):
+        nonlocal label
+        commands.append(command)
+        if command[:2] == ["docker", "run"]:
+            label = command[command.index("--label") + 1] if "--label" in command else None
+            if error is subprocess.TimeoutExpired:
+                raise error(command, 10)
+            raise error()
+        if command[:2] == ["docker", "inspect"]:
+            return completed(
+                command, out=label.split("=", 1)[1] if owned and label else "someone-else"
+            )
+        return completed(command, out="ok")
+
+    container = SonarQubeContainer("uncertain-launch", DockerOptions("image", 10, 0.01), run=run)
+    expected = SonarQubeError if error is subprocess.TimeoutExpired else KeyboardInterrupt
+    with pytest.raises(expected), container:
+        pytest.fail("Launch must be interrupted")
+    removals = [c for c in commands if c[:2] == ["docker", "rm"]]
+    assert bool(removals) == owned
+    assert label and label.startswith("io.refinery.sonarqube.owner=")

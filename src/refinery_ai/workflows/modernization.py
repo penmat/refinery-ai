@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from langgraph.graph import END, START, StateGraph
 
+from refinery_ai.inspectors.sonarqube.session import sonarqube_run_session
 from refinery_ai.models import RecipePlan, RunStatus
 from refinery_ai.modernization.batching import plan_batch
 from refinery_ai.modernization.evidence import ProjectEvidence
@@ -287,7 +288,20 @@ def run_modernization_graph(
             reporter.emit(
                 event.phase, "interrupted", event.execution_id, generation=event.generation
             )
-        result = graph.invoke({}, config={"recursion_limit": max_cycles * 4 + 10})
+        graph_completed = False
+        try:
+            with sonarqube_run_session():
+                result = graph.invoke({}, config={"recursion_limit": max_cycles * 4 + 10})
+                graph_completed = True
+        except BaseException as error:
+            if graph_completed:
+                # Teardown happens outside node observers, but must not look successful.
+                reporter.emit(
+                    "run",
+                    "cancelled" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "failed",
+                    uuid4().hex,
+                )
+            raise
         outcome = ModernizationRunResult.model_validate(result["result"])
         reporter.emit("run", "completed", uuid4().hex, outcome=outcome.status)
         return outcome

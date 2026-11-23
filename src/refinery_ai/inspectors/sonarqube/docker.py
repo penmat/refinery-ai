@@ -6,6 +6,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from uuid import uuid4
 
 from refinery_ai.inspectors.sonarqube.models import (
     SonarQubeError,
@@ -41,6 +42,7 @@ class SonarQubeContainer:
         self.options = options
         self.run = run
         self.name = f"refinery-sonarqube-{assessment_id[:12]}"
+        self.owner = uuid4().hex
         self.server: SonarServer | None = None
 
     def __enter__(self) -> SonarServer:
@@ -55,6 +57,8 @@ class SonarQubeContainer:
                     "--detach",
                     "--name",
                     self.name,
+                    "--label",
+                    f"io.refinery.sonarqube.owner={self.owner}",
                     "--publish",
                     "127.0.0.1::9000",
                     "--env",
@@ -72,8 +76,8 @@ class SonarQubeContainer:
                 self.name, f"http://127.0.0.1:{port}", self.options.image, digest
             )
             return self.server
-        except Exception:
-            if started and not self.options.keep:
+        except BaseException:
+            if not self.options.keep and (started or self._owns_container()):
                 self.cleanup()
             raise
 
@@ -81,8 +85,28 @@ class SonarQubeContainer:
         if not self.options.keep:
             self.cleanup()
 
+    def _owns_container(self) -> bool:
+        """Reconcile a launch whose client response was interrupted or lost."""
+        try:
+            result = self._run(
+                [
+                    "docker",
+                    "inspect",
+                    "--format",
+                    '{{index .Config.Labels "io.refinery.sonarqube.owner"}}',
+                    self.name,
+                ],
+                timeout=10,
+            )
+        except (OSError, SonarQubeError):
+            logger.warning("Unable to verify ownership of SonarQube container %s", self.name)
+            return False
+        return result.returncode == 0 and result.stdout.strip() == self.owner
+
     def cleanup(self) -> None:
-        self._run(["docker", "rm", "--force", "--volumes", self.name], timeout=30)
+        result = self._run(["docker", "rm", "--force", "--volumes", self.name], timeout=30)
+        if result.returncode != 0:
+            raise SonarQubeError(self._message("Unable to remove SonarQube", result))
 
     def logs(self) -> str:
         result = self._run(["docker", "logs", "--tail", "100", self.name], timeout=15)

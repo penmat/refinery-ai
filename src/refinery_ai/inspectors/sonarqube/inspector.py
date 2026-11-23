@@ -6,6 +6,8 @@ import hashlib
 import json
 import secrets
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,7 @@ from refinery_ai.inspectors.sonarqube.normalization import (
     normalize_metrics,
 )
 from refinery_ai.inspectors.sonarqube.scanner import ScannerRunner
+from refinery_ai.inspectors.sonarqube.session import SonarConnection, sonarqube_connection
 from refinery_ai.models import DiscoverySnapshot
 from refinery_ai.progress import report_progress
 
@@ -75,30 +78,10 @@ class SonarQubeAnalyzer:
         started = time.monotonic()
         metadata: dict[str, Any] = {"containerImage": self.options.image}
         try:
-            container = self.container_type(
-                self.assessment_id,
-                DockerOptions(
-                    image=self.options.image,
-                    startup_timeout_seconds=self.options.startup_timeout_seconds,
-                    poll_interval_seconds=self.options.poll_interval_seconds,
-                    image_pull_timeout_seconds=self.options.image_pull_timeout_seconds,
-                    keep=self.options.keep_container,
-                    output_limit=self.options.output_limit,
-                ),
-            )
-            report_progress("Starting SonarQube")
-            with container as server:
+            with sonarqube_connection(self.options, self._open_connection) as connection:
+                server, client = connection.server, connection.client
+                token, server_version = connection.token, connection.version
                 metadata["containerImageDigest"] = server.image_digest
-                bootstrap = self.client_type(server.url)
-                report_progress("Waiting for SonarQube to become ready")
-                bootstrap.wait_ready(
-                    self.options.startup_timeout_seconds,
-                    self.options.poll_interval_seconds,
-                    container_running=container.running,
-                )
-                token = self._bootstrap_token(bootstrap)
-                client = self.client_type(server.url, token=token)
-                server_version = client.server_version()
                 project_key = project_key_for(repository)
                 report_progress("Scanning with SonarQube")
                 task_id, scanner_identity = self.scanner.scan(
@@ -167,6 +150,32 @@ class SonarQubeAnalyzer:
                 f"Unexpected SonarQube integration failure: {type(error).__name__}"
             )
             return self._failure(AnalyzerStatus.FAILED, started, sanitized, metadata)
+
+    @contextmanager
+    def _open_connection(self) -> Iterator[SonarConnection]:
+        container = self.container_type(
+            self.assessment_id,
+            DockerOptions(
+                image=self.options.image,
+                startup_timeout_seconds=self.options.startup_timeout_seconds,
+                poll_interval_seconds=self.options.poll_interval_seconds,
+                image_pull_timeout_seconds=self.options.image_pull_timeout_seconds,
+                keep=self.options.keep_container,
+                output_limit=self.options.output_limit,
+            ),
+        )
+        report_progress("Starting SonarQube")
+        with container as server:
+            bootstrap = self.client_type(server.url)
+            report_progress("Waiting for SonarQube to become ready")
+            bootstrap.wait_ready(
+                self.options.startup_timeout_seconds,
+                self.options.poll_interval_seconds,
+                container_running=container.running,
+            )
+            token = self._bootstrap_token(bootstrap)
+            client = self.client_type(server.url, token=token)
+            yield SonarConnection(server, client, token, client.server_version(), container.running)
 
     def _bootstrap_token(self, client: SonarQubeClient) -> str:
         randomized_password = secrets.token_urlsafe(32)
