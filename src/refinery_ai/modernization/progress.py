@@ -2,12 +2,18 @@
 
 import json
 from typing import Literal
+from urllib.parse import unquote
 
 from pydantic import Field
 
 from refinery_ai.migrations.execution_state import StepReceipt
+from refinery_ai.models import BuildSystem
 from refinery_ai.modernization.evidence import ProjectEvidence
-from refinery_ai.modernization.models import Contract, ModernizationIntentPlan
+from refinery_ai.modernization.models import (
+    Contract,
+    ModernizationIntentPlan,
+    ModernizationObjective,
+)
 
 
 class ObjectiveProgress(Contract):
@@ -44,11 +50,7 @@ def check_objectives(
         reason = "Completion predicate is not satisfied"
         predicate = objective.completion
         if objective.disposition == "advisory":
-            result.append(
-                ObjectiveProgress(
-                    objective_id=objective.id, status="advisory", reason=objective.rationale
-                )
-            )
+            result.append(check_advisory(objective, evidence))
             continue
         target = objective.target
         target_ok = True
@@ -73,6 +75,16 @@ def check_objectives(
                 if not values and owner.get("kind") in {"bom", "parent"}:
                     values = [owner.get("version")]
                 target_ok = bool(values) and all(v == target.version for v in values)
+        if _verified_dependency_absence(intent, objective, evidence, receipts):
+            result.append(
+                ObjectiveProgress(
+                    objective_id=objective.id,
+                    status="satisfied",
+                    reason="Dependency is absent from declarations and complete resolved graph; "
+                    "the current migration revision passed build/tests",
+                )
+            )
+            continue
         verified = [
             r
             for r in receipts
@@ -152,3 +164,152 @@ def check_objectives(
             status, reason = "satisfied", "Verified transformation receipts prove predicate"
         result.append(ObjectiveProgress(objective_id=objective.id, status=status, reason=reason))
     return result
+
+
+def _complete_dependencies(evidence: ProjectEvidence) -> bool:
+    # Gradle does not yet prove unresolved-edge or declaration coverage.
+    return evidence.snapshot.build_system == BuildSystem.MAVEN and any(
+        a.analyzer == "dependencies"
+        and a.status == "completed"
+        and a.fingerprint == evidence.build_fingerprint
+        for a in evidence.analysis
+    )
+
+
+def _verified_dependency_absence(
+    intent: ModernizationIntentPlan,
+    objective: ModernizationObjective,
+    evidence: ProjectEvidence,
+    receipts: list[StepReceipt],
+) -> bool:
+    """Only retire optional upgrades after a verified migration removes their target."""
+    target = objective.target
+    if (
+        objective.required
+        or objective.category != "dependency"
+        or objective.completion.kind != "version"
+        or target is None
+        or target.component != "dependency"
+        or not objective.transformations
+        or any(
+            t.recipe
+            not in {
+                "org.openrewrite.maven.UpgradeDependencyVersion",
+                "org.openrewrite.gradle.UpgradeDependencyVersion",
+            }
+            or t.recipe_lock is not None
+            or t.documentation is not None
+            for t in objective.transformations
+        )
+        or not _complete_dependencies(evidence)
+    ):
+        return False
+    key = (target.group, target.artifact)
+    if (
+        any((d.get("group"), d.get("artifact")) == key for d in evidence.inventory)
+        or any((d.group, d.artifact) == key for d in evidence.snapshot.dependencies)
+        or f"{target.group}:{target.artifact}" in evidence.owners
+    ):
+        return False
+    baseline = next((r for r in intent.evidence if r.id == "dependencies"), None)
+    try:
+        analyzed = json.loads(baseline.detail) if baseline else {}
+        originally_present = analyzed.get("status") == "completed" and any(
+            (d.get("group"), d.get("artifact")) == key
+            for d in analyzed.get("tool", {}).get("metadata", {}).get("resolvedDependencies", [])
+        )
+    except (ValueError, TypeError, AttributeError):
+        return False
+    objective_ids = {o.id for o in intent.objectives}
+    return originally_present and any(
+        r.checkpoint == evidence.revision
+        and r.recipe.objective_id in objective_ids
+        and r.execution.green
+        and r.verification.green
+        for r in receipts
+    )
+
+
+def _package(purl: str) -> str:
+    # The dependency inspector emits versioned Maven purls, with escaped coordinates.
+    return unquote(purl.rsplit("@", 1)[0])
+
+
+def check_advisory(
+    objective: ModernizationObjective,
+    evidence: ProjectEvidence,
+) -> ObjectiveProgress:
+    """Recheck advisory findings without requiring an executable repair recipe."""
+    progress = ObjectiveProgress(
+        objective_id=objective.id, status="advisory", reason=objective.rationale
+    )
+    if (
+        objective.category != "security"
+        or objective.completion.kind != "finding"
+        or objective.completion.analyzer != "dependencies"
+        or not objective.affected_coordinates
+        or not objective.completion.finding_ids
+    ):
+        return progress
+    if not _complete_dependencies(evidence):
+        progress.reason = (
+            "Unverified: fresh complete dependency analysis is unavailable. " + objective.rationale
+        )
+        return progress
+    packages = {_package(p) for p in objective.affected_coordinates}
+    scanned = {_package(p) for p in evidence.vulnerabilities}
+    declared = (
+        {f"pkg:maven/{d.group}/{d.artifact}" for d in evidence.snapshot.dependencies}
+        | {"pkg:maven/" + coordinate.replace(":", "/", 1) for coordinate in evidence.owners}
+        | {f"pkg:maven/{d['group']}/{d['artifact']}" for d in evidence.inventory}
+    )
+    if packages.intersection(declared) - scanned:
+        progress.reason = (
+            "Unverified: affected dependencies remain declared or resolved but are not "
+            "covered by the current vulnerability scan. " + objective.rationale
+        )
+        return progress
+    ids = set(objective.completion.finding_ids)
+    remaining = [
+        f"{v['id']} in {purl}"
+        for purl, vulnerabilities in sorted(evidence.vulnerabilities.items())
+        if _package(purl) in packages
+        for v in vulnerabilities
+        if v.get("id") in ids and not v.get("withdrawn")
+    ]
+    if remaining:
+        progress.reason = "Unresolved original advisories: " + "; ".join(sorted(set(remaining)))
+    else:
+        progress.status = "satisfied"
+        progress.reason = (
+            "Original advisories absent for the affected packages in fresh dependency analysis"
+        )
+    return progress
+
+
+def current_limitations(
+    intent: ModernizationIntentPlan,
+    progress: list[ObjectiveProgress],
+) -> list[str]:
+    """Reconcile legacy resolver messages without rewriting the immutable destination."""
+    by_id = {p.objective_id: p for p in progress}
+    historical: set[str] = set()
+    current: list[str] = []
+    for objective in intent.objectives:
+        checked = by_id.get(objective.id)
+        if (
+            objective.disposition != "advisory"
+            or objective.category != "security"
+            or checked is None
+            or checked.reason == objective.rationale
+        ):
+            continue
+        # Persisted plans predate structured limitation ownership. Match only the
+        # exact resolver format tied to this objective, never arbitrary CVE text.
+        for purl in objective.affected_coordinates:
+            prefix = f"Address {', '.join(objective.advisory_ids)} in {purl}"
+            if objective.rationale.startswith(prefix + ". "):
+                historical.add(prefix + ": " + objective.rationale[len(prefix) + 2 :])
+        if checked.status == "advisory":
+            current.append(checked.reason)
+    return [item for item in intent.limitations if item not in historical] + current

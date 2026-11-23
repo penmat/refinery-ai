@@ -14,7 +14,12 @@ from refinery_ai.models import RecipePlan, RunStatus
 from refinery_ai.modernization.batching import plan_batch
 from refinery_ai.modernization.evidence import ProjectEvidence
 from refinery_ai.modernization.models import ModernizationIntentPlan
-from refinery_ai.modernization.progress import ModernizationProgress, check_objectives
+from refinery_ai.modernization.progress import (
+    ModernizationProgress,
+    check_advisory,
+    check_objectives,
+    current_limitations,
+)
 from refinery_ai.modernization.runner import (
     ModernizationRequest,
     ModernizationRunner,
@@ -70,8 +75,11 @@ def run_modernization_graph(
         kind="modernization",
     )
     fresh_limitations: list[str] = []
+    latest_evidence: ProjectEvidence | None = None
 
     def record_coverage(evidence: ProjectEvidence) -> None:
+        nonlocal latest_evidence
+        latest_evidence = evidence
         fresh_limitations[:] = list(evidence.limitations)
         for purl, findings in evidence.vulnerabilities.items():
             for finding in findings:
@@ -82,17 +90,31 @@ def run_modernization_graph(
                     )
 
     def finish(message: str, status: str = "needs_review") -> ModernizationRunResult:
+        reported = list(progress.objectives) if progress else []
+        if intent is not None and latest_evidence is not None:
+            # Pending-child failure paths can bypass check_objectives after a fresh
+            # scan. Never report an advisory as fixed using only persisted progress.
+            advisory = {
+                o.id: check_advisory(o, latest_evidence)
+                for o in intent.objectives
+                if o.disposition == "advisory"
+            }
+            reported = [advisory.get(p.objective_id, p) for p in reported]
         return ModernizationRunResult(
             plan_id=store.plan_id,
             status=status,
             cycles=progress.cycles if progress else 0,
             message=message,
             limitations=list(
-                dict.fromkeys([*(intent.limitations if intent else []), *fresh_limitations])
+                dict.fromkeys(
+                    [
+                        *(current_limitations(intent, reported) if intent else []),
+                        *fresh_limitations,
+                    ]
+                )
             ),
             objectives=[
-                {"id": p.objective_id, "status": p.status, "reason": p.reason}
-                for p in (progress.objectives if progress else [])
+                {"id": p.objective_id, "status": p.status, "reason": p.reason} for p in reported
             ],
         )
 

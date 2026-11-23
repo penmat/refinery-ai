@@ -222,3 +222,99 @@ def test_resume_after_publication_before_completion_marker(tmp_path, monkeypatch
     assert child_snapshot.topology.kind == "migration"
     assert any(e.phase == "checkpoint_step" for e in child_snapshot.events)
     assert any(e.child_run_id == children[0].run_id for e in parent.events)
+
+
+@pytest.mark.parametrize("remaining", [False, True])
+def test_report_reconciles_original_advisories_without_editing_plan(tmp_path, remaining):
+    from test_modernization_progress import advisory_case
+
+    from refinery_ai.modernization.store import intent_digest
+
+    plan, observed = advisory_case(tmp_path)
+    observed.vulnerabilities["pkg:maven/g/a@2.0"] = [{"id": "CVE-new"}]
+    if remaining:
+        observed.vulnerabilities["pkg:maven/g/a@2.0"].append({"id": "CVE-original"})
+    store = IntentPlanStore(tmp_path)
+    store.save(plan)
+    digest = intent_digest(plan)
+    runner = ModernizationRunner(
+        tmp_path, Settings(), collect=lambda: observed, verify_final=lambda: True
+    )
+    result = runner.run(plan.plan_id, apply=True)
+    assert result.status == "completed"
+    assert result.objectives[-1]["status"] == ("advisory" if remaining else "satisfied")
+    assert not any("pkg:maven/g/a@1.0" in item for item in result.limitations)
+    assert any("CVE-new" in item for item in result.limitations)
+    assert any("CVE-original" in item for item in result.limitations) == remaining
+    assert "Unrelated compatibility limitation" in result.limitations
+    assert intent_digest(store.load(plan.plan_id)) == digest
+
+
+def test_report_retains_unverified_original_advisories_on_scan_outage(tmp_path):
+    from test_modernization_progress import advisory_case
+
+    plan, observed = advisory_case(tmp_path)
+    observed.analysis[0].status = "unavailable"
+    IntentPlanStore(tmp_path).save(plan)
+    runner = ModernizationRunner(
+        tmp_path, Settings(), collect=lambda: observed, verify_final=lambda: True
+    )
+    result = runner.run(plan.plan_id, apply=True)
+    assert result.objectives[-1]["status"] == "advisory"
+    assert any("Unverified" in item and "CVE-original" in item for item in result.limitations)
+
+
+@pytest.mark.parametrize("build_passes", [False, True])
+def test_removed_dependency_finishes_without_another_batch_but_requires_final_build(
+    tmp_path, monkeypatch, build_passes
+):
+    from test_modernization_progress import removed_dependency_case
+
+    plan, observed, receipt = removed_dependency_case(tmp_path)
+    IntentPlanStore(tmp_path).save(plan)
+    # Migration linkage tests cover loading parent-bound receipts.
+    monkeypatch.setattr(ModernizationRunner, "receipts", lambda self, progress: [receipt])
+    runner = ModernizationRunner(
+        tmp_path,
+        Settings(),
+        collect=lambda: observed,
+        verify_final=lambda: build_passes,
+        migrate=lambda _: pytest.fail("Obsolete dependency must not produce another migration"),
+    )
+    result = runner.run(plan.plan_id, apply=True)
+    assert result.cycles == 0
+    assert result.objectives[-1]["status"] == "satisfied"
+    assert result.status == ("completed" if build_passes else "needs_review")
+
+
+def test_failed_resumed_child_reports_advisory_scan_outage(tmp_path):
+    from test_modernization_progress import advisory_case
+
+    from refinery_ai.models import MigrationRun, RunStatus
+    from refinery_ai.modernization.runner import ModernizationRunStore
+
+    plan, observed = advisory_case(tmp_path)
+    IntentPlanStore(tmp_path).save(plan)
+    settings = Settings()
+    runner = ModernizationRunner(
+        tmp_path,
+        settings,
+        collect=lambda: observed,
+        verify_final=lambda: False,
+        migrate=lambda child: MigrationRun(
+            run_id="c" * 32, plan_id=child, status=RunStatus.NEEDS_REVIEW
+        ),
+    )
+    first = runner.run(plan.plan_id, apply=True)
+    assert first.objectives[-1]["status"] == "satisfied"
+    store = ModernizationRunStore(tmp_path, settings.state_directory, plan.plan_id)
+    progress = store.load()
+    progress.pending_child = "d" * 32
+    progress.child_ids.append(progress.pending_child)
+    store.save(progress)
+    observed.analysis[0].status = "unavailable"
+    observed.vulnerabilities = {}
+    result = runner.run(plan.plan_id, apply=True)
+    assert result.status == "needs_review"
+    assert result.objectives[-1]["status"] == "advisory"
+    assert any("Unverified" in item and "CVE-original" in item for item in result.limitations)
