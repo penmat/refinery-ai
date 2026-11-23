@@ -37,7 +37,11 @@ class ModernizationMode(StrEnum):
 def exact_version(value: str) -> str:
     if (
         not value
-        or not value[0].isdigit()
+        # Maven release trains can have fixed names, e.g. R2DBC Arabba-SR11.
+        or not (
+            value[0].isdigit()
+            or re.fullmatch(r"[A-Za-z][A-Za-z0-9]*-(?:RELEASE|SR\d+)", value)
+        )
         or any(c in value for c in "${}[](),+* /\\")
         or value.upper().endswith("SNAPSHOT")
         or re.search(r"(?:^|[.-])[xX](?:$|[.-])", value)

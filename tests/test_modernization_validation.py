@@ -98,3 +98,32 @@ def test_composite_cannot_hide_dynamic_package_target():
         validate_transformation_scope(
             TransformationSpec(recipe="example.Composite", artifact="g:a:1"), "recommended", catalog
         )
+
+
+@pytest.mark.parametrize("version", ["Arabba-SR11", "Bismuth-RELEASE", "2020.0.14", "2.6.2"])
+def test_release_targets_accept_fixed_release_train_versions(version):
+    from refinery_ai.modernization.models import TargetSelection
+
+    target = TargetSelection(component="dependency", version=version)
+    assert target.version == version
+
+
+@pytest.mark.parametrize(
+    "version",
+    [
+        "LATEST",
+        "RELEASE",
+        "latest.release",
+        "latest.integration",
+        "Arabba-SNAPSHOT",
+        "Arabba-SR+",
+        "Arabba-SRx",
+        "[Arabba-SR1,Arabba-SR11)",
+        "${r2dbc.version}",
+    ],
+)
+def test_named_release_support_does_not_accept_dynamic_versions(version):
+    from refinery_ai.modernization.models import exact_version
+
+    with pytest.raises(ValueError, match="concrete"):
+        exact_version(version)

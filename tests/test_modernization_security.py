@@ -191,3 +191,30 @@ def test_transitive_fix_upgrades_declared_bom_owner(tmp_path, monkeypatch):
         "artifactId": "platform",
         "newVersion": "1.0.1",
     }
+
+
+def test_boot_bom_resolves_named_r2dbc_release_train(tmp_path):
+    from refinery_ai.modernization.versions import VersionCandidateProvider
+
+    root_pom = """<project>
+    <properties><r2dbc-bom.version>Arabba-SR11</r2dbc-bom.version></properties>
+    <dependencyManagement><dependencies><dependency><groupId>io.r2dbc</groupId>
+    <artifactId>r2dbc-bom</artifactId><version>${r2dbc-bom.version}</version>
+    <type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></project>"""
+    child_pom = """<project><dependencyManagement><dependencies><dependency>
+    <groupId>io.r2dbc</groupId><artifactId>r2dbc-spi</artifactId><version>0.8.6.RELEASE</version>
+    </dependency></dependencies></dependencyManagement></project>"""
+    urls = {
+        (
+            "https://repo.maven.apache.org/maven2/org/springframework/boot/"
+            "spring-boot-dependencies/2.6.2/spring-boot-dependencies-2.6.2.pom"
+        ): root_pom,
+        (
+            "https://repo.maven.apache.org/maven2/io/r2dbc/r2dbc-bom/"
+            "Arabba-SR11/r2dbc-bom-Arabba-SR11.pom"
+        ): child_pom,
+    }
+    provider = VersionCandidateProvider(tmp_path, fetch=urls.__getitem__)
+    assert provider.managed_versions(
+        "org.springframework.boot", "spring-boot-dependencies", "2.6.2"
+    ) == {("io.r2dbc", "r2dbc-spi"): "0.8.6.RELEASE"}
