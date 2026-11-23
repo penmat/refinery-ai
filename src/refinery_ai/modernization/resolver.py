@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 from typing import Protocol
+from uuid import uuid4
 
 from pydantic import Field
 
@@ -73,6 +74,7 @@ def _resolve_intent_once(
     refresh_recipe_catalog: bool = False,
     goal: str | None = None,
     validation_feedback: str | None = None,
+    plan_id: str | None = None,
 ) -> ModernizationIntentPlan:
     root = repository.expanduser().resolve()
     mode = ModernizationMode(mode)
@@ -693,6 +695,7 @@ def _resolve_intent_once(
             except (OSError, RuntimeError, ValueError) as error:
                 limitations.append(f"Maintenance upgrade {key[0]}:{key[1]} unresolved: {error}")
     plan = ModernizationIntentPlan(
+        plan_id=plan_id or uuid4().hex,
         repository=root,
         source_revision=evidence.revision,
         build_fingerprint=evidence.build_fingerprint,
@@ -723,6 +726,7 @@ def resolve_intent(
     catalog: RecipeCatalogSession | None = None,
     refresh_recipe_catalog: bool = False,
     goal: str | None = None,
+    plan_id: str | None = None,
 ) -> ModernizationIntentPlan:
     """Bound model validation retries; persist a blocked destination if both fail."""
     root = repository.expanduser().resolve()
@@ -748,6 +752,7 @@ def resolve_intent(
                 refresh_recipe_catalog=refresh_recipe_catalog and attempt == 0,
                 goal=goal,
                 validation_feedback=failure,
+                plan_id=plan_id,
             )
         except ValueError as error:
             failure = str(error)
@@ -758,6 +763,7 @@ def resolve_intent(
         rationale="Requested JDK",
     )
     blocked = ModernizationIntentPlan(
+        plan_id=plan_id or uuid4().hex,
         repository=root,
         source_revision=evidence.revision,
         build_fingerprint=evidence.build_fingerprint,

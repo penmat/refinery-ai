@@ -1041,7 +1041,6 @@ def run(
     if modernization_plan is not None or (target_java is not None and profile_name is None):
         if not apply:
             raise typer.BadParameter("Mode runs change source code; pass --apply")
-        from refinery_ai.modernization.resolver import resolve_intent
         from refinery_ai.modernization.runner import ModernizationRunner
         from refinery_ai.modernization.store import IntentPlanStore
 
@@ -1054,19 +1053,19 @@ def run(
                     mode is not None and mode != intent.mode
                 ):
                     raise ValueError("Flags conflict with the saved modernization plan")
+                mode_result = ModernizationRunner(repository, settings).run(
+                    intent.plan_id, apply=apply, max_cycles=max_cycles
+                )
             else:
                 assert target_java is not None
-                intent = resolve_intent(
-                    repository,
-                    target_java,
-                    mode or "recommended",
-                    settings,
+                mode_result = ModernizationRunner(repository, settings).run_new(
+                    target_java=target_java,
+                    mode=mode or "recommended",
+                    apply=apply,
+                    max_cycles=max_cycles,
                     refresh_recipe_catalog=refresh_recipe_catalog,
                     goal=goal,
                 )
-            mode_result = ModernizationRunner(repository, settings).run(
-                intent.plan_id, apply=apply, max_cycles=max_cycles
-            )
         except (ValueError, FileNotFoundError) as error:
             raise typer.BadParameter(str(error)) from error
         typer.echo(mode_result.model_dump_json(indent=2))

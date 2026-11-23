@@ -501,3 +501,30 @@ def test_retry_can_correct_resolver_owned_objective_category(tmp_path):
     )
     assert not plan.blocked_reasons
     assert [objective.id for objective in plan.objectives] == ["java"]
+
+
+def test_reserved_destination_id_survives_success_and_validation_failure(tmp_path):
+    from refinery_ai.modernization.store import IntentPlanStore
+
+    for invalid in (False, True):
+
+        class SelectedPlanner:
+            def resolve(self, request, invalid=invalid):
+                if invalid:
+                    raise ValueError("unsupported selection")
+                return DestinationChoices(rationale="Already at target")
+
+        plan_id = ("a" if invalid else "b") * 32
+        result = resolve_intent(
+            tmp_path,
+            17,
+            "minimal",
+            Settings(),
+            planner=SelectedPlanner(),
+            evidence=evidence(tmp_path),
+            catalog=RecipeCatalogSession([]),
+            plan_id=plan_id,
+        )
+        assert result.plan_id == plan_id
+        assert bool(result.blocked_reasons) == invalid
+        assert IntentPlanStore(tmp_path).load(plan_id) == result

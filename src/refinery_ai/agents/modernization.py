@@ -7,11 +7,12 @@ from langchain.agents import create_agent
 from langchain.agents.structured_output import ToolStrategy
 from pydantic import Field
 
-from refinery_ai.agents.planning import _planning_model
+from refinery_ai.agents.planning import _planning_model, _usage_from_messages
 from refinery_ai.config import Settings
 from refinery_ai.modernization.models import Contract, ModernizationObjective
 from refinery_ai.modernization.resolver import DestinationChoices, IntentResolutionRequest
 from refinery_ai.recipes.catalog import RecipeCatalogSession
+from refinery_ai.telemetry import record_llm_usage
 
 
 class SourceObjective(ModernizationObjective):
@@ -156,6 +157,9 @@ class LangGraphDestinationPlanner:
                 ]
             },
             config={"recursion_limit": 30},
+        )
+        record_llm_usage(
+            _usage_from_messages(result.get("messages")), model=self.settings.planner_model
         )
         response = PlannerDestinationChoices.model_validate(result["structured_response"])
         return DestinationChoices.model_validate(response.model_dump())

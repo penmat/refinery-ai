@@ -64,3 +64,94 @@ def test_mode_plan_preserves_catalog_flags_and_goal(tmp_path, monkeypatch):
         ],
     )
     assert result.exit_code == 0, str(result.exception)
+
+
+def test_run_starts_monitored_request_and_forwards_options(tmp_path, monkeypatch):
+    from refinery_ai.modernization.runner import ModernizationRunResult
+
+    calls = []
+
+    def start(self, **kwargs):
+        calls.append(kwargs)
+        return ModernizationRunResult(
+            plan_id="a" * 32, status="completed", cycles=0, message="done"
+        )
+
+    def unmonitored(*args, **kwargs):
+        raise AssertionError("CLI must not resolve before the graph starts")
+
+    monkeypatch.setattr("refinery_ai.modernization.runner.ModernizationRunner.run_new", start)
+    monkeypatch.setattr("refinery_ai.modernization.resolver.resolve_intent", unmonitored)
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "run",
+            "--repository",
+            str(tmp_path),
+            "--target-java",
+            "21",
+            "--mode",
+            "full",
+            "--apply",
+            "--refresh-recipe-catalog",
+            "Keep APIs stable",
+            "--max-cycles",
+            "3",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert calls == [
+        dict(
+            target_java=21,
+            mode="full",
+            apply=True,
+            max_cycles=3,
+            refresh_recipe_catalog=True,
+            goal="Keep APIs stable",
+        )
+    ]
+
+
+def test_cli_analysis_progress_is_visible_before_initial_planning(tmp_path, monkeypatch):
+    from test_modernization_models import intent
+    from test_modernization_progress import evidence
+
+    from refinery_ai.config import Settings
+    from refinery_ai.modernization.store import IntentPlanStore
+    from refinery_ai.monitor.journals import JournalCatalog
+    from refinery_ai.progress import report_progress
+
+    catalog = JournalCatalog(tmp_path, Settings().state_directory)
+
+    def collect(repository, policy, settings):
+        assert policy.sonarqube
+        report_progress("Starting SonarQube")
+        runs = catalog.list_runs()
+        assert len(runs) == 1
+        event = catalog.snapshot(runs[0].run_id).events[-1]
+        assert (event.phase, event.lifecycle, event.progress_message) == (
+            "analyze",
+            "progress",
+            "Starting SonarQube",
+        )
+        return evidence(tmp_path)
+
+    def resolve(repository, target_java, mode, settings, **kwargs):
+        plan = intent(tmp_path, plan_id=kwargs["plan_id"], blocked_reasons=["unsupported"])
+        IntentPlanStore(tmp_path).save(plan)
+        return plan
+
+    monkeypatch.setattr("refinery_ai.modernization.runner.collect_evidence", collect)
+    monkeypatch.setattr("refinery_ai.modernization.resolver.resolve_intent", resolve)
+    result = CliRunner().invoke(
+        cli.app,
+        ["run", "--repository", str(tmp_path), "--target-java", "21", "--mode", "full", "--apply"],
+    )
+    assert result.exit_code == 1, result.output
+    assert "Destination blocked: unsupported" in result.output
+    run = catalog.list_runs()[0]
+    assert run.status == "needs_review"
+    assert any(
+        e.phase == "plan" and e.lifecycle == "completed"
+        for e in catalog.snapshot(run.run_id).events
+    )

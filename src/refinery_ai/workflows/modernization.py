@@ -15,6 +15,7 @@ from refinery_ai.modernization.evidence import ProjectEvidence
 from refinery_ai.modernization.models import ModernizationIntentPlan
 from refinery_ai.modernization.progress import ModernizationProgress, check_objectives
 from refinery_ai.modernization.runner import (
+    ModernizationRequest,
     ModernizationRunner,
     ModernizationRunResult,
     ModernizationRunStore,
@@ -43,17 +44,28 @@ class ModeGraphState(TypedDict, total=False):
 
 def run_modernization_graph(
     runner: ModernizationRunner,
-    intent: ModernizationIntentPlan,
-    progress: ModernizationProgress,
+    intent: ModernizationIntentPlan | None,
+    progress: ModernizationProgress | None,
     store: ModernizationRunStore,
     max_cycles: int,
+    *,
+    request: ModernizationRequest | None = None,
 ) -> ModernizationRunResult:
     from refinery_ai.modernization.runner import ModernizationRunResult
 
+    if intent is None and request is None:
+        raise ValueError("A saved destination or new request is required")
+    label = (
+        f"{intent.mode.value} · Java {intent.requested_jdk}"
+        if intent
+        else f"{request.mode.value} · Java {request.target_java}"
+        if request
+        else ""
+    )
     reporter = ProfileReporter(
         store.state_root,
-        modernization_monitor_id(intent.plan_id),
-        f"{intent.mode.value} · Java {intent.requested_jdk}",
+        modernization_monitor_id(store.plan_id),
+        label,
         kind="modernization",
     )
     fresh_limitations: list[str] = []
@@ -70,18 +82,25 @@ def run_modernization_graph(
 
     def finish(message: str, status: str = "needs_review") -> ModernizationRunResult:
         return ModernizationRunResult(
-            plan_id=intent.plan_id,
+            plan_id=store.plan_id,
             status=status,
-            cycles=progress.cycles,
+            cycles=progress.cycles if progress else 0,
             message=message,
-            limitations=list(dict.fromkeys([*intent.limitations, *fresh_limitations])),
+            limitations=list(
+                dict.fromkeys([*(intent.limitations if intent else []), *fresh_limitations])
+            ),
             objectives=[
                 {"id": p.objective_id, "status": p.status, "reason": p.reason}
-                for p in progress.objectives
+                for p in (progress.objectives if progress else [])
             ],
         )
 
     def analyze(state: ModeGraphState) -> ModeGraphState:
+        if intent is None:
+            assert request is not None
+            evidence = runner.collect_initial(request)
+            return {"evidence": evidence, "route": "plan"}
+        assert progress is not None
         evidence = runner.collect(intent)
         record_coverage(evidence)
         expected = (
@@ -134,6 +153,19 @@ def run_modernization_graph(
         return {"evidence": evidence, "route": "plan"}
 
     def plan(state: ModeGraphState) -> ModeGraphState:
+        nonlocal intent, progress
+        if intent is None:
+            assert request is not None
+            intent = runner.resolve_initial(request, state["evidence"], store.plan_id)
+            if intent.plan_id != store.plan_id or intent.repository.resolve() != runner.repository:
+                raise ValueError("Resolved destination differs from the monitored request")
+            if intent.blocked_reasons:
+                return {
+                    "result": finish("Destination blocked: " + "; ".join(intent.blocked_reasons))
+                }
+            progress = runner.prepare_execution(intent, store)
+            return {"route": "analyze"}
+        assert progress is not None
         report = plan_batch(
             intent, progress, state["evidence"], runner.settings, runner.receipts(progress)
         )
@@ -148,9 +180,10 @@ def run_modernization_graph(
         progress.pending_child = report.run_id
         progress.previous_batch = identity
         store.save(progress)
-        return {"child": report.run_id}
+        return {"child": report.run_id, "route": "migrate"}
 
     def migrate(state: ModeGraphState) -> ModeGraphState:
+        assert intent is not None and progress is not None
         result = runner.migrate(state["child"])
         if result.status != RunStatus.COMPLETED:
             return {
@@ -275,7 +308,9 @@ def build_modernization_graph(analyze: Any = None, plan: Any = None, migrate: An
         [END, "migrate", "plan"],
     )
     graph.add_conditional_edges(
-        "plan", lambda s: END if "result" in s else "migrate", [END, "migrate"]
+        "plan",
+        lambda s: END if "result" in s else s.get("route", "migrate"),
+        [END, "analyze", "migrate"],
     )
     graph.add_conditional_edges(
         "migrate", lambda s: END if "result" in s else "analyze", [END, "analyze"]

@@ -18,7 +18,7 @@ from refinery_ai.migrations.run_store import (
 )
 from refinery_ai.models import MigrationRun
 from refinery_ai.modernization.evidence import ProjectEvidence, collect_evidence
-from refinery_ai.modernization.models import Contract, ModernizationIntentPlan
+from refinery_ai.modernization.models import Contract, ModernizationIntentPlan, ModernizationMode
 from refinery_ai.modernization.policy import mode_policy
 from refinery_ai.modernization.progress import ModernizationProgress
 from refinery_ai.modernization.store import IntentPlanStore, intent_digest
@@ -37,6 +37,7 @@ class ModernizationRunStore:
     def __init__(self, root: Path, state_directory: Path, plan_id: str) -> None:
         if not plan_id.isascii() or not plan_id.isalnum() or len(plan_id) > 128:
             raise ValueError("Invalid modernization plan ID")
+        self.plan_id = plan_id
         self.state_root = safe_state_root(root, state_directory)
         self.relative = f"modernization-runs/{plan_id}.json"
         self.path = safe_owned_path(self.state_root, self.relative)
@@ -55,6 +56,13 @@ class ModernizationRunStore:
         atomic_json(self.path, state)
 
 
+class ModernizationRequest(Contract):
+    target_java: int = Field(ge=8)
+    mode: ModernizationMode
+    refresh_recipe_catalog: bool = False
+    goal: str | None = None
+
+
 class ModernizationRunner:
     def __init__(
         self,
@@ -65,7 +73,7 @@ class ModernizationRunner:
         verify_final: Callable[[], bool] | None = None,
         migrate: Callable[[str], MigrationRun] | None = None,
     ) -> None:
-        self.repository = repository.resolve()
+        self.repository = repository.expanduser().resolve()
         self.settings = settings
         self.collect_override, self.verify_override, self.migrate_override = (
             collect,
@@ -116,6 +124,64 @@ class ModernizationRunner:
             policy=migration_policy(self.settings),
         ).run(plan_id, apply=True, publish=True, resume_bound_run=True)
 
+    def run_new(
+        self,
+        *,
+        target_java: int,
+        mode: ModernizationMode | str,
+        apply: bool,
+        max_cycles: int = 20,
+        refresh_recipe_catalog: bool = False,
+        goal: str | None = None,
+    ) -> ModernizationRunResult:
+        """Start monitoring before collecting evidence or resolving a destination."""
+        from uuid import uuid4
+
+        from refinery_ai.monitor.recording import modernization_ownership
+        from refinery_ai.workflows.modernization import run_modernization_graph
+
+        if not apply:
+            raise ValueError("Mode runs change sources; pass --apply")
+        if max_cycles < 1:
+            raise ValueError("max_cycles must be positive")
+        request = ModernizationRequest(
+            target_java=target_java,
+            mode=ModernizationMode(mode),
+            refresh_recipe_catalog=refresh_recipe_catalog,
+            goal=goal,
+        )
+        if not self.repository.is_dir():
+            raise ValueError(f"Repository directory does not exist: {self.repository}")
+        store = ModernizationRunStore(self.repository, self.settings.state_directory, uuid4().hex)
+        with modernization_ownership(store.state_root, store.plan_id):
+            return run_modernization_graph(self, None, None, store, max_cycles, request=request)
+
+    def collect_initial(self, request: ModernizationRequest) -> ProjectEvidence:
+        return (
+            self.collect_override()
+            if self.collect_override
+            else collect_evidence(self.repository, mode_policy(request.mode), self.settings)
+        )
+
+    def resolve_initial(
+        self,
+        request: ModernizationRequest,
+        evidence: ProjectEvidence,
+        plan_id: str,
+    ) -> ModernizationIntentPlan:
+        from refinery_ai.modernization.resolver import resolve_intent
+
+        return resolve_intent(
+            self.repository,
+            request.target_java,
+            request.mode,
+            self.settings,
+            evidence=evidence,
+            plan_id=plan_id,
+            refresh_recipe_catalog=request.refresh_recipe_catalog,
+            goal=request.goal,
+        )
+
     def run(self, plan_id: str, *, apply: bool, max_cycles: int = 20) -> ModernizationRunResult:
         from refinery_ai.monitor.recording import modernization_ownership
 
@@ -165,6 +231,17 @@ class ModernizationRunner:
                 message="Destination blocked: " + "; ".join(intent.blocked_reasons),
                 limitations=intent.limitations,
             )
+        store = ModernizationRunStore(self.repository, self.settings.state_directory, plan_id)
+        progress = self.prepare_execution(intent, store)
+        from refinery_ai.workflows.modernization import run_modernization_graph
+
+        return run_modernization_graph(self, intent, progress, store, max_cycles)
+
+    def prepare_execution(
+        self,
+        intent: ModernizationIntentPlan,
+        store: ModernizationRunStore,
+    ) -> ModernizationProgress:
         # Pin execution settings without storing credentials or environment secrets.
         from refinery_ai.agents.repair_backend import migration_policy
 
@@ -177,9 +254,8 @@ class ModernizationRunner:
                 sort_keys=True,
             ).encode()
         ).hexdigest()
-        store = ModernizationRunStore(self.repository, self.settings.state_directory, plan_id)
         progress = store.load() or ModernizationProgress(
-            plan_id=plan_id,
+            plan_id=intent.plan_id,
             plan_digest=intent_digest(intent),
             expected_revision=intent.source_revision,
             build_fingerprint=intent.build_fingerprint,
@@ -191,9 +267,7 @@ class ModernizationRunner:
             or progress.settings_digest != settings_digest
         ):
             raise ValueError("Saved destination or execution settings changed; regenerate plan")
-        from refinery_ai.workflows.modernization import run_modernization_graph
-
-        return run_modernization_graph(self, intent, progress, store, max_cycles)
+        return progress
 
     def receipts(self, progress: ModernizationProgress) -> list[StepReceipt]:
         result: list[StepReceipt] = []
