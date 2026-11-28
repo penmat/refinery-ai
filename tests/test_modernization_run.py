@@ -309,7 +309,10 @@ def test_failed_resumed_child_reports_advisory_scan_outage(tmp_path):
     assert first.objectives[-1]["status"] == "satisfied"
     store = ModernizationRunStore(tmp_path, settings.state_directory, plan.plan_id)
     progress = store.load()
-    progress.pending_child = "d" * 32
+    from refinery_ai.modernization.batching import plan_batch
+
+    batch = plan_batch(plan, progress, observed, settings)
+    progress.pending_child = batch.run_id
     progress.child_ids.append(progress.pending_child)
     store.save(progress)
     observed.analysis[0].status = "unavailable"

@@ -218,3 +218,475 @@ def test_boot_bom_resolves_named_r2dbc_release_train(tmp_path):
     assert provider.managed_versions(
         "org.springframework.boot", "spring-boot-dependencies", "2.6.2"
     ) == {("io.r2dbc", "r2dbc-spi"): "0.8.6.RELEASE"}
+
+
+def test_boot_family_fix_checks_every_present_member(tmp_path):
+    from refinery_ai.inspectors.dependencies.models import Vulnerability
+    from refinery_ai.modernization.security import boot_family_remediation
+    from refinery_ai.modernization.versions import VersionCandidateProvider
+
+    def fetch(url):
+        if url.endswith("maven-metadata.xml"):
+            return (
+                "<metadata><versioning><versions><version>2.1.1</version><version>"
+                "3.0.0</version></versions></versioning></metadata>"
+            )
+        version = "2.1.1" if "/2.1.1/" in url else "2.1.0"
+        if "spring-boot-dependencies" in url:
+            return (
+                "<project><properties><jackson-bom.version>2.1.0</jackson-bom.vers"
+                "ion></properties><dependencyManagement><dependencies><dependency>"
+                "<groupId>com.fasterxml.jackson</groupId><artifactId>jackson-bom</"
+                "artifactId><version>${jackson-bom.version}</version><scope>import"
+                "</scope></dependency></dependencies></dependencyManagement></proj"
+                "ect>"
+            )
+        return (
+            "<project><dependencyManagement><dependencies>"
+            + "".join(
+                f"<dependency><groupId>com.fasterxml.jackson.core</groupId><artifactId>{a}</artifactId><version>{version}</version></dependency>"
+                for a in ["jackson-core", "jackson-databind"]
+            )
+            + "</dependencies></dependencyManagement></project>"
+        )
+
+    provider = VersionCandidateProvider(tmp_path, fetch=fetch)
+    inventory = [
+        dict(group="com.fasterxml.jackson.core", artifact=a, version="2.1.0")
+        for a in ["jackson-core", "jackson-databind"]
+    ]
+    owners = {
+        "org.springframework.boot:spring-boot-starter-parent": {
+            "kind": "parent",
+            "version": "3.2.0",
+            "module": ".",
+        }
+    }
+
+    class Scanner:
+        vulnerable = False
+
+        def query(self, purls):
+            return {
+                p: [Vulnerability("CVE-other", None, None, "high")]
+                if self.vulnerable and "jackson-core" in p
+                else []
+                for p in purls
+            }
+
+    scanner = Scanner()
+    fix = boot_family_remediation(inventory[1], inventory, owners, "3.2.0", provider, scanner)
+    assert fix is not None
+    assert fix[0] == "jackson-bom.version"
+    assert fix[1].version == "2.1.1"
+    scanner.vulnerable = True
+    assert (
+        boot_family_remediation(inventory[1], inventory, owners, "3.2.0", provider, scanner) is None
+    )
+    scanner.vulnerable = False
+    owners["com.fasterxml.jackson.core:jackson-core"] = {
+        "kind": "direct",
+        "version": None,
+        "property": "custom.jackson.version",
+    }
+    assert (
+        boot_family_remediation(inventory[1], inventory, owners, "3.2.0", provider, scanner) is None
+    )
+    owners["com.fasterxml.jackson.core:jackson-core"] = {"kind": "direct", "version": "2.1.0"}
+    assert (
+        boot_family_remediation(inventory[1], inventory, owners, "3.2.0", provider, scanner) is None
+    )
+
+
+def test_mysql_relocation_wrapper_updates_managed_coordinates():
+    from refinery_ai.modernization.transformations import recipe_entries
+
+    entries = recipe_entries("refinery.RelocateMySql", {"newVersion": "8.4.1"})
+    assert entries[0]["org.openrewrite.maven.ChangeDependencyGroupIdAndArtifactId"] == {
+        "oldGroupId": "mysql",
+        "oldArtifactId": "mysql-connector-java",
+        "newGroupId": "com.mysql",
+        "newArtifactId": "mysql-connector-j",
+        "newVersion": "8.4.1",
+        "changeManagedDependency": True,
+        "overrideManagedVersion": True,
+    }
+    assert (
+        entries[1]["org.openrewrite.maven.ChangeManagedDependencyGroupIdAndArtifactId"][
+            "newVersion"
+        ]
+        == "8.4.1"
+    )
+
+
+def test_boot_family_wrapper_is_bounded():
+    import pytest
+
+    from refinery_ai.modernization.transformations import recipe_entries
+
+    assert recipe_entries(
+        "refinery.UpgradeBootFamily", {"property": "jackson-bom.version", "newVersion": "2.18.1"}
+    ) == [
+        {"org.openrewrite.maven.AddProperty": {"key": "jackson-bom.version", "value": "2.18.1"}},
+        {
+            "org.openrewrite.maven.ChangePropertyValue": {
+                "key": "jackson-bom.version",
+                "newValue": "2.18.1",
+            }
+        },
+    ]
+    with pytest.raises(ValueError):
+        recipe_entries(
+            "refinery.UpgradeBootFamily", {"property": "java.version", "newVersion": "99"}
+        )
+
+
+def test_full_followup_relocates_mysql_and_retains_framework(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+
+    from test_modernization_resolver import evidence
+
+    from refinery_ai.config import Settings
+    from refinery_ai.modernization.resolver import DestinationChoices, resolve_intent
+    from refinery_ai.modernization.versions import VersionCandidate, VersionCandidateProvider
+    from refinery_ai.recipes.catalog import RecipeCatalogSession
+    from refinery_ai.recipes.sources import RecipeSource
+
+    observed = evidence(tmp_path)
+    observed.snapshot.spring_boot_version = "3.5.16"
+    observed.owners = {"mysql:mysql-connector-java": {"kind": "managed", "version": "8.0.28"}}
+    observed.inventory = [
+        dict(group="mysql", artifact="mysql-connector-java", version="8.0.28", direct=True)
+    ]
+    observed.vulnerabilities = {
+        "pkg:maven/mysql/mysql-connector-java@8.0.28": [{"id": "CVE-mysql"}]
+    }
+
+    class Planner:
+        def resolve(self, request):
+            return DestinationChoices(spring_boot_version="4.0.0", rationale="newer")
+
+    monkeypatch.setattr(
+        VersionCandidateProvider,
+        "candidates",
+        lambda self, g, a: (
+            [
+                VersionCandidate(
+                    version=v, source="https://repo.test/metadata", retrieved_at="2026-11-27"
+                )
+                for v in ["8.4.1", "9.0.1"]
+            ]
+            if (g, a) == ("com.mysql", "mysql-connector-j")
+            else []
+        ),
+    )
+    monkeypatch.setattr(OsvClient, "query", lambda self, purls: {p: [] for p in purls})
+    rows = json.loads(
+        (
+            Path(__file__).parents[1] / "src/refinery_ai/modernization/data/core-recipes.json"
+        ).read_text()
+    )
+    catalog = RecipeCatalogSession(
+        [
+            RecipeSource.model_validate(
+                {k: v for k, v in r.items() if k not in {"options_metadata", "descriptor_digest"}}
+            )
+            for r in rows
+        ]
+    )
+    plan = resolve_intent(
+        tmp_path,
+        17,
+        "full",
+        Settings(),
+        planner=Planner(),
+        evidence=observed,
+        catalog=catalog,
+        followup=True,
+    )
+    assert not plan.blocked_reasons
+    assert next(t.version for t in plan.targets if t.component == "spring_boot") == "3.5.16"
+    assert not next(o for o in plan.objectives if o.id == "java").transformations
+    repair = next(o for o in plan.objectives if o.category == "security")
+    assert repair.target.group == "com.mysql"
+    assert repair.target.artifact == "mysql-connector-j"
+    assert repair.target.version == "8.4.1"
+    assert repair.transformations[0].recipe == "refinery.RelocateMySql"
+
+
+def test_mysql_relocation_pins_version_even_when_new_coordinate_is_managed():
+    from refinery_ai.modernization.transformations import recipe_entries
+
+    options = recipe_entries("refinery.RelocateMySql", {"newVersion": "8.4.1"})[0][
+        "org.openrewrite.maven.ChangeDependencyGroupIdAndArtifactId"
+    ]
+    assert options["overrideManagedVersion"] is True
+
+
+def test_security_wrappers_reject_unrelated_saved_targets(tmp_path):
+    import json
+    from pathlib import Path
+
+    import pytest
+
+    from refinery_ai.modernization.models import (
+        CompletionPredicate,
+        ModernizationIntentPlan,
+        ModernizationObjective,
+        TargetSelection,
+        TransformationSpec,
+    )
+    from refinery_ai.modernization.validation import validate_intent
+    from refinery_ai.recipes.catalog import RecipeCatalogSession
+    from refinery_ai.recipes.sources import RecipeSource
+
+    rows = json.loads(
+        (
+            Path(__file__).parents[1] / "src/refinery_ai/modernization/data/core-recipes.json"
+        ).read_text()
+    )
+    catalog = RecipeCatalogSession(
+        [
+            RecipeSource.model_validate(
+                {k: v for k, v in r.items() if k not in {"options_metadata", "descriptor_digest"}}
+            )
+            for r in rows
+        ]
+    )
+    target = TargetSelection(
+        component="dependency",
+        group="g",
+        artifact="unrelated",
+        version="2.1.1",
+        evidence_ids=["discovery"],
+        rationale="test",
+    )
+    for recipe, options in [
+        ("refinery.RelocateMySql", {"newVersion": "2.1.1"}),
+        ("refinery.UpgradeBootFamily", {"property": "jackson-bom.version", "newVersion": "2.1.1"}),
+    ]:
+        plan = ModernizationIntentPlan(
+            plan_id="test",
+            repository=tmp_path,
+            source_revision="a",
+            build_fingerprint="b",
+            source_fingerprint="c",
+            requested_jdk=17,
+            mode="full",
+            evidence=[{"id": "discovery", "source": "pom.xml", "detail": "test"}],
+            targets=[target],
+            objectives=[
+                ModernizationObjective(
+                    id="security",
+                    category="security",
+                    rationale="test",
+                    evidence_ids=["discovery"],
+                    target=target,
+                    transformations=[
+                        TransformationSpec(
+                            recipe=recipe,
+                            artifact="org.openrewrite:rewrite-maven:8.90.2",
+                            options=options,
+                            effects=["security"],
+                        )
+                    ],
+                    completion=CompletionPredicate(
+                        kind="finding", analyzer="dependencies", finding_ids=["CVE"]
+                    ),
+                )
+            ],
+        )
+        catalog.get(recipe)
+        with pytest.raises(ValueError, match="target"):
+            validate_intent(plan, catalog)
+
+
+def test_full_followup_repairs_jackson_family_coherently(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+
+    from test_modernization_resolver import Planner, evidence
+
+    from refinery_ai.config import Settings
+    from refinery_ai.modernization.resolver import resolve_intent
+    from refinery_ai.modernization.versions import VersionCandidate, VersionCandidateProvider
+    from refinery_ai.recipes.catalog import RecipeCatalogSession
+    from refinery_ai.recipes.sources import RecipeSource
+
+    observed = evidence(tmp_path)
+    observed.snapshot.spring_boot_version = "3.5.16"
+    observed.owners = {
+        "org.springframework.boot:spring-boot-starter-parent": {
+            "kind": "parent",
+            "version": "3.5.16",
+            "module": ".",
+        }
+    }
+    observed.inventory = [
+        dict(group="com.fasterxml.jackson.core", artifact=a, version="2.18.0", direct=False)
+        for a in ["jackson-core", "jackson-databind"]
+    ]
+    observed.vulnerabilities = {
+        f"pkg:maven/{d['group']}/{d['artifact']}@2.18.0": [{"id": "CVE-" + d["artifact"]}]
+        for d in observed.inventory
+    }
+    monkeypatch.setattr(
+        VersionCandidateProvider,
+        "candidates",
+        lambda *args: [
+            VersionCandidate(
+                version="2.18.1", source="https://repo.test/metadata", retrieved_at="2026-11-27"
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        VersionCandidateProvider,
+        "managed_versions",
+        lambda *args, property_overrides=None, **kw: {
+            ("com.fasterxml.jackson.core", a): "2.18.1" if property_overrides else "2.18.0"
+            for a in ["jackson-core", "jackson-databind"]
+        },
+    )
+    monkeypatch.setattr(OsvClient, "query", lambda self, purls: {p: [] for p in purls})
+    rows = json.loads(
+        (
+            Path(__file__).parents[1] / "src/refinery_ai/modernization/data/core-recipes.json"
+        ).read_text()
+    )
+    catalog = RecipeCatalogSession(
+        [
+            RecipeSource.model_validate(
+                {k: v for k, v in r.items() if k not in {"options_metadata", "descriptor_digest"}}
+            )
+            for r in rows
+        ]
+    )
+    plan = resolve_intent(
+        tmp_path,
+        17,
+        "full",
+        Settings(),
+        planner=Planner(),
+        evidence=observed,
+        catalog=catalog,
+        followup=True,
+    )
+    repairs = [o for o in plan.objectives if o.category == "security"]
+    assert len(repairs) == 2
+    assert all(o.disposition == "executable" and o.target.version == "2.18.1" for o in repairs)
+    assert all(
+        o.transformations[0].options == {"property": "jackson-bom.version", "newVersion": "2.18.1"}
+        for o in repairs
+    )
+    observed.owners["com.fasterxml.jackson.core:jackson-core"] = {
+        "kind": "direct",
+        "version": "2.18.0",
+    }
+    plan = resolve_intent(
+        tmp_path,
+        17,
+        "full",
+        Settings(),
+        planner=Planner(),
+        evidence=observed,
+        catalog=catalog,
+        followup=True,
+    )
+    assert all(o.disposition == "advisory" for o in plan.objectives if o.category == "security")
+
+
+def test_family_candidate_must_not_downgrade_a_present_sibling(tmp_path, monkeypatch):
+    from refinery_ai.modernization.security import boot_family_remediation
+    from refinery_ai.modernization.versions import VersionCandidate, VersionCandidateProvider
+
+    provider = VersionCandidateProvider(tmp_path)
+    monkeypatch.setattr(
+        provider,
+        "candidates",
+        lambda *args: [
+            VersionCandidate(
+                version="2.18.1", source="https://repo.test/metadata", retrieved_at="2026-11-27"
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        provider,
+        "managed_versions",
+        lambda *args, property_overrides=None, **kw: {
+            ("com.fasterxml.jackson.core", "jackson-databind"): "2.18.1"
+            if property_overrides
+            else "2.18.0",
+            ("com.fasterxml.jackson.core", "jackson-core"): "2.17.0"
+            if property_overrides
+            else "2.18.0",
+        },
+    )
+
+    class Scanner:
+        def query(self, purls):
+            return {p: [] for p in purls}
+
+    members = [
+        dict(group="com.fasterxml.jackson.core", artifact=a, version="2.18.0")
+        for a in ["jackson-core", "jackson-databind"]
+    ]
+    owners = {
+        "org.springframework.boot:spring-boot-starter-parent": {
+            "kind": "parent",
+            "version": "3.5.16",
+        }
+    }
+    assert (
+        boot_family_remediation(members[1], members, owners, "3.5.16", provider, Scanner()) is None
+    )
+
+
+def test_versionless_direct_postgres_and_tomcat_keep_boot_property_ownership(tmp_path, monkeypatch):
+    from refinery_ai.modernization.security import boot_family_remediation
+    from refinery_ai.modernization.versions import VersionCandidate, VersionCandidateProvider
+
+    provider = VersionCandidateProvider(tmp_path)
+
+    class Scanner:
+        def query(self, purls):
+            return {p: [] for p in purls}
+
+    for group, artifact, current, fixed, prop in [
+        ("org.postgresql", "postgresql", "42.7.1", "42.7.2", "postgresql.version"),
+        ("org.apache.tomcat.embed", "tomcat-embed-core", "10.1.1", "10.1.2", "tomcat.version"),
+        ("org.apache.logging.log4j", "log4j-core", "2.23.0", "2.23.1", "log4j2.version"),
+        ("org.springframework", "spring-core", "6.2.0", "6.2.1", "spring-framework.version"),
+    ]:
+        monkeypatch.setattr(
+            provider,
+            "candidates",
+            lambda *args, fixed=fixed: [
+                VersionCandidate(
+                    version=fixed, source="https://repo.test/metadata", retrieved_at="2026-11-27"
+                )
+            ],
+        )
+
+        def managed(
+            *args,
+            property_overrides=None,
+            key=(group, artifact),
+            fixed=fixed,
+            current=current,
+            **kw,
+        ):
+            return {key: fixed if property_overrides else current}
+
+        monkeypatch.setattr(provider, "managed_versions", managed)
+        member = dict(group=group, artifact=artifact, version=current, direct=True)
+        owners = {
+            "org.springframework.boot:spring-boot-starter-parent": {
+                "kind": "parent",
+                "version": "3.5.16",
+            },
+            f"{group}:{artifact}": {"kind": "direct", "version": None},
+        }
+        result = boot_family_remediation(member, [member], owners, "3.5.16", provider, Scanner())
+        assert result is not None, prop
+        assert result[0] == prop

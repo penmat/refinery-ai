@@ -33,6 +33,10 @@ class ModernizationProgress(Contract):
     cycles: int = 0
     pending_child: str | None = None
     previous_batch: list[str] = Field(default_factory=list)
+    supplement_ids: list[str] = Field(default_factory=list)
+    followup_attempts: list[str] = Field(default_factory=list)
+    followup_pending: str | None = None
+    followup_message: str = ""
     child_ids: list[str] = Field(default_factory=list)
     objectives: list[ObjectiveProgress] = Field(default_factory=list)
 

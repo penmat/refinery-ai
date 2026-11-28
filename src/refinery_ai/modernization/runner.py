@@ -20,7 +20,7 @@ from refinery_ai.models import MigrationRun
 from refinery_ai.modernization.evidence import ProjectEvidence, collect_evidence
 from refinery_ai.modernization.models import Contract, ModernizationIntentPlan, ModernizationMode
 from refinery_ai.modernization.policy import mode_policy
-from refinery_ai.modernization.progress import ModernizationProgress
+from refinery_ai.modernization.progress import ModernizationProgress, ObjectiveProgress
 from refinery_ai.modernization.store import IntentPlanStore, intent_digest
 
 
@@ -31,6 +31,8 @@ class ModernizationRunResult(Contract):
     message: str
     limitations: list[str] = Field(default_factory=list)
     objectives: list[dict[str, str]] = Field(default_factory=list)
+    followup_plans: list[str] = Field(default_factory=list)
+    findings: list[dict[str, str]] = Field(default_factory=list)
 
 
 class ModernizationRunStore:
@@ -230,6 +232,7 @@ class ModernizationRunner:
                 cycles=0,
                 message="Destination blocked: " + "; ".join(intent.blocked_reasons),
                 limitations=intent.limitations,
+                findings=self.source_findings(intent, None, []),
             )
         store = ModernizationRunStore(self.repository, self.settings.state_directory, plan_id)
         progress = self.prepare_execution(intent, store)
@@ -269,6 +272,154 @@ class ModernizationRunner:
             raise ValueError("Saved destination or execution settings changed; regenerate plan")
         return progress
 
+    @staticmethod
+    def source_findings(
+        intent: ModernizationIntentPlan,
+        evidence: ProjectEvidence | None,
+        progress: list[ObjectiveProgress],
+    ) -> list[dict[str, str]]:
+        from refinery_ai.modernization.sonar_coverage import sonar_coverage
+
+        return sonar_coverage(intent, evidence, progress) if intent.mode == "full" else []
+
+    def execution_intent(
+        self, root: ModernizationIntentPlan, progress: ModernizationProgress
+    ) -> ModernizationIntentPlan:
+        from refinery_ai.modernization.supplements import SupplementStore
+
+        return SupplementStore(self.repository, self.settings.state_directory).compose(
+            root, progress.supplement_ids
+        )[0]
+
+    def accepted_digests(self, progress: ModernizationProgress) -> set[str]:
+        from refinery_ai.modernization.supplements import SupplementStore
+
+        root = IntentPlanStore(self.repository, self.settings.state_directory).load(
+            progress.plan_id
+        )
+        if intent_digest(root) != progress.plan_digest:
+            raise ValueError("Saved root destination changed")
+        return SupplementStore(self.repository, self.settings.state_directory).compose(
+            root, progress.supplement_ids
+        )[1]
+
+    def needs_followup(
+        self,
+        intent: ModernizationIntentPlan,
+        evidence: ProjectEvidence,
+        progress: ModernizationProgress,
+    ) -> bool:
+        from refinery_ai.modernization.followup import MAX_FOLLOWUPS, findings_fingerprint
+
+        if intent.mode != ModernizationMode.FULL:
+            return False
+        if progress.followup_pending:
+            return True
+        fingerprint = findings_fingerprint(evidence)
+        return bool(
+            fingerprint
+            and fingerprint not in progress.followup_attempts
+            and len(progress.followup_attempts) < MAX_FOLLOWUPS
+        )
+
+    def resolve_followup(
+        self, intent: ModernizationIntentPlan, evidence: ProjectEvidence, plan_id: str
+    ) -> ModernizationIntentPlan:
+        from refinery_ai.modernization.resolver import resolve_intent
+
+        return resolve_intent(
+            self.repository,
+            intent.requested_jdk,
+            intent.mode,
+            self.settings,
+            evidence=evidence,
+            plan_id=plan_id,
+            followup=True,
+            goal=(
+                "Repair remaining security and supported source findings. Preserve current Java "
+                "and Spring Boot destinations; all repair versions must be exact."
+            ),
+        )
+
+    def extend_execution(
+        self,
+        root: ModernizationIntentPlan,
+        evidence: ProjectEvidence,
+        progress: ModernizationProgress,
+        store: ModernizationRunStore,
+    ) -> ModernizationIntentPlan:
+        from uuid import uuid4
+
+        from refinery_ai.modernization.followup import findings_fingerprint, select_repairs
+        from refinery_ai.modernization.supplements import SupplementStore
+
+        fingerprint = findings_fingerprint(evidence)
+        if fingerprint is None:
+            progress.followup_pending = None
+            progress.followup_message = "Follow-up requires complete fresh analyzer evidence"
+            store.save(progress)
+            return self.execution_intent(root, progress)
+        if progress.followup_pending is None:
+            progress.followup_pending = uuid4().hex
+            progress.followup_attempts.append(fingerprint)
+            progress.followup_message = (
+                "Follow-up planning interrupted; resume this run to continue"
+            )
+            store.save(progress)
+        identifier = progress.followup_pending
+        plans = IntentPlanStore(self.repository, self.settings.state_directory)
+        try:
+            try:
+                candidate = plans.load(identifier)
+            except FileNotFoundError:
+                candidate = self.resolve_followup(root, evidence, identifier)
+                plans.save(candidate)
+            if (
+                candidate.source_revision,
+                candidate.build_fingerprint,
+                candidate.source_fingerprint,
+            ) != (evidence.revision, evidence.build_fingerprint, evidence.source_fingerprint):
+                raise ValueError("Follow-up evidence changed; regenerate the destination")
+            repair = select_repairs(candidate)
+            if repair.objectives:
+                SupplementStore(self.repository, self.settings.state_directory).append(
+                    root, progress.supplement_ids, repair
+                )
+                progress.supplement_ids.append(identifier)
+                progress.followup_message = ""
+            else:
+                progress.followup_message = (
+                    "No supported automatic repairs for the remaining findings"
+                )
+        except (ValueError, OSError, RuntimeError) as error:
+            progress.followup_message = f"Follow-up planning requires review: {error}"
+        progress.followup_pending = None
+        store.save(progress)
+        return self.execution_intent(root, progress)
+
+    def validate_pending_child(
+        self, progress: ModernizationProgress, child: str, intent: ModernizationIntentPlan
+    ) -> None:
+        from refinery_ai.models import RecipePlan
+        from refinery_ai.modernization.validation import validate_batch
+        from refinery_ai.planning_artifacts import MigrationPlanStore
+
+        if (
+            progress.pending_child != child
+            or not progress.child_ids
+            or progress.child_ids[-1] != child
+        ):
+            raise ValueError("Invalid pending child ownership")
+        batch = MigrationPlanStore(self.repository, self.settings.state_directory).load(child)
+        if (
+            batch.plan_id != child
+            or batch.modernization_plan_id != progress.plan_id
+            or batch.modernization_plan_digest != intent_digest(intent)
+            or batch.snapshot.repository.resolve() != self.repository
+        ):
+            raise ValueError("Pending child belongs to another destination")
+        validate_batch(RecipePlan(recommendations=batch.steps), intent)
+
     def receipts(self, progress: ModernizationProgress) -> list[StepReceipt]:
         result: list[StepReceipt] = []
         for child in progress.child_ids:
@@ -280,7 +431,8 @@ class ModernizationRunner:
                 manifest = store.load_manifest()
                 if (
                     manifest.plan.modernization_plan_id != progress.plan_id
-                    or manifest.plan.modernization_plan_digest != progress.plan_digest
+                    or manifest.plan.modernization_plan_digest
+                    not in self.accepted_digests(progress)
                 ):
                     raise ValueError("Child run belongs to another modernization destination")
                 result.extend(
@@ -305,7 +457,7 @@ class ModernizationRunner:
         return bool(
             publication
             and manifest.plan.modernization_plan_id == progress.plan_id
-            and manifest.plan.modernization_plan_digest == progress.plan_digest
+            and manifest.plan.modernization_plan_digest in self.accepted_digests(progress)
             and publication.starting_revision
             == manifest.starting_revision
             == progress.expected_revision
@@ -329,7 +481,7 @@ class ModernizationRunner:
         if not (
             publication
             and publication.completed
-            and manifest.plan.modernization_plan_digest == progress.plan_digest
+            and manifest.plan.modernization_plan_digest in self.accepted_digests(progress)
             and manifest.plan.modernization_plan_id == progress.plan_id
             and publication.starting_revision == manifest.starting_revision
             and progress.expected_revision

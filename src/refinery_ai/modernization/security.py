@@ -1,7 +1,7 @@
 """Security candidate queries; unknown compatibility remains explicit."""
 
 import re
-from typing import Protocol
+from typing import Any, Protocol
 
 from refinery_ai.inspectors.dependencies.models import Vulnerability
 from refinery_ai.modernization.versions import VersionCandidate, VersionCandidateProvider
@@ -88,4 +88,123 @@ def owner_remediation(
             checked = scanner.query([purl])
             if purl in checked and not any(not v.withdrawn for v in checked[purl]):
                 return coordinate, candidate, fixed
+    return None
+
+
+# Boot parent properties are intentionally bounded; imported Boot BOM properties
+# cannot be overridden by consumer properties and are not eligible here.
+BOOT_FAMILIES = {
+    "jackson-bom.version": (
+        "com.fasterxml.jackson",
+        "jackson-bom",
+        "com.fasterxml.jackson.core",
+        "jackson-databind",
+    ),
+    "log4j2.version": (
+        "org.apache.logging.log4j",
+        "log4j-bom",
+        "org.apache.logging.log4j",
+        "log4j-core",
+    ),
+    "tomcat.version": (
+        "org.apache.tomcat.embed",
+        "tomcat-embed-core",
+        "org.apache.tomcat.embed",
+        "tomcat-embed-core",
+    ),
+    "spring-framework.version": (
+        "org.springframework",
+        "spring-framework-bom",
+        "org.springframework",
+        "spring-core",
+    ),
+    "postgresql.version": ("org.postgresql", "postgresql", "org.postgresql", "postgresql"),
+}
+
+
+def boot_family_property(group: str) -> str | None:
+    for prefix, prop in (
+        ("com.fasterxml.jackson", "jackson-bom.version"),
+        ("org.apache.logging.log4j", "log4j2.version"),
+        ("org.apache.tomcat", "tomcat.version"),
+        ("org.springframework", "spring-framework.version"),
+        ("org.postgresql", "postgresql.version"),
+    ):
+        if group == prefix or (prefix != "org.springframework" and group.startswith(prefix + ".")):
+            return prop
+    return None
+
+
+def boot_family_remediation(
+    dependency: dict[str, Any],
+    inventory: list[dict[str, Any]],
+    owners: dict[str, dict[str, Any]],
+    boot: str,
+    versions: VersionCandidateProvider,
+    scanner: VulnerabilitySource,
+) -> tuple[str, VersionCandidate, dict[tuple[str, str], str]] | None:
+    """Prove the current parent owns a whole present family and a property fixes it.
+
+    Only unchanged major lines and unambiguous inherited management are supported.
+    Query every present member, not merely the initially vulnerable artifact.
+    """
+    prop = boot_family_property(str(dependency["group"]))
+    parent = owners.get("org.springframework.boot:spring-boot-starter-parent", {})
+    if (
+        not prop
+        or parent.get("kind") != "parent"
+        or parent.get("version") != boot
+        or parent.get("module", ".") != "."
+    ):
+        return None
+    members = [d for d in inventory if boot_family_property(str(d["group"])) == prop]
+    if any(
+        owners.get(f"{d['group']}:{d['artifact']}", {}).get("version")
+        or owners.get(f"{d['group']}:{d['artifact']}", {}).get("property")
+        or owners.get(f"{d['group']}:{d['artifact']}", {}).get("managed_override")
+        or owners.get(f"{d['group']}:{d['artifact']}", {}).get("kind") == "ambiguous"
+        for d in members
+    ):
+        return None
+    group, artifact, anchor_group, anchor_artifact = BOOT_FAMILIES[prop]
+    # Any imported BOM may shadow Boot management; matching versions do not prove ownership.
+    if any(owner.get("kind") == "bom" for owner in owners.values()):
+        return None
+    current = versions.managed_versions(
+        "org.springframework.boot", "spring-boot-dependencies", boot
+    )
+    if any(current.get((d["group"], d["artifact"])) != d["version"] for d in members):
+        return None
+    anchor = current.get((anchor_group, anchor_artifact))
+    if not anchor:
+        return None
+    for candidate in remediation_candidates(group, artifact, anchor, versions, scanner):
+        if candidate.version.split(".")[0] != anchor.split(".")[0]:
+            continue
+        resolved = versions.managed_versions(
+            "org.springframework.boot",
+            "spring-boot-dependencies",
+            boot,
+            property_overrides={prop: candidate.version},
+        )
+        if any(
+            not re.fullmatch(r"\d+(\.\d+)+", str(d["version"]))
+            or not re.fullmatch(r"\d+(\.\d+)+", resolved.get((d["group"], d["artifact"]), ""))
+            or tuple(int(n) for n in resolved[(d["group"], d["artifact"])].split("."))
+            < tuple(int(n) for n in str(d["version"]).split("."))
+            or resolved[(d["group"], d["artifact"])].split(".")[0]
+            != str(d["version"]).split(".")[0]
+            for d in members
+        ):
+            continue
+        victim_version = resolved[(dependency["group"], dependency["artifact"])]
+        if victim_version == dependency["version"]:
+            continue
+        purls = [
+            f"pkg:maven/{d['group']}/{d['artifact']}@{resolved[(d['group'], d['artifact'])]}"
+            for d in members
+        ]
+        checked = scanner.query(purls)
+        if all(p in checked and not any(not v.withdrawn for v in checked[p]) for p in purls):
+            return prop, candidate, resolved
     return None

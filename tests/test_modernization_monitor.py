@@ -108,6 +108,33 @@ def test_final_analysis_visit_keeps_discovery_summary(tmp_path):
     assert last.analysis.java_version == "21"
 
 
+def complete_full_evidence(root, java="21"):
+    import json
+
+    from refinery_ai.modernization.models import AnalysisAvailability, EvidenceReference
+
+    observed = evidence(root, java=java)
+    observed.analysis = [
+        AnalysisAvailability(analyzer="dependencies", status="completed", fingerprint="build"),
+        AnalysisAvailability(analyzer="sonarqube", status="completed", fingerprint="source"),
+    ]
+    observed.references = [
+        EvidenceReference(
+            id="sonarqube",
+            source="sonarqube",
+            detail=json.dumps(
+                {
+                    "analyzer": "sonarqube",
+                    "status": "completed",
+                    "completeness": 1,
+                    "findings": [],
+                }
+            ),
+        )
+    ]
+    return observed
+
+
 @pytest.mark.parametrize("blocked", [False, True])
 def test_custom_plan_id_has_discoverable_monitor_run(tmp_path, blocked):
     plan = intent(tmp_path, plan_id="Upgrade21", blocked_reasons=["unsupported"] if blocked else [])
@@ -196,7 +223,7 @@ def test_new_request_is_monitored_before_destination_exists(tmp_path, monkeypatc
     from refinery_ai.progress import report_progress
 
     catalog = JournalCatalog(tmp_path, Settings().state_directory)
-    observed = evidence(tmp_path, java="17")
+    observed = complete_full_evidence(tmp_path, java="17")
     calls = []
 
     def collect():
@@ -223,6 +250,7 @@ def test_new_request_is_monitored_before_destination_exists(tmp_path, monkeypatc
         plan = intent(
             tmp_path, plan_id=run_id, mode=mode, blocked_reasons=["unsupported"] if blocked else []
         )
+        plan.evidence.extend(observed.references)
         IntentPlanStore(tmp_path).save(plan)
         return plan
 
@@ -278,10 +306,11 @@ def test_saved_destination_resumes_after_initial_execution_analysis_fails(tmp_pa
         calls += 1
         if calls == 2:
             raise RuntimeError("verification analysis failed")
-        return evidence(tmp_path)
+        return complete_full_evidence(tmp_path)
 
     def resolve(repository, target_java, mode, settings, **kwargs):
         plan = intent(tmp_path, plan_id=kwargs["plan_id"], mode=mode)
+        plan.evidence.extend(kwargs["evidence"].references)
         IntentPlanStore(tmp_path).save(plan)
         return plan
 

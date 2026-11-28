@@ -246,5 +246,229 @@
     "source_revision": "policy-1",
     "artifact": "org.openrewrite.recipe:rewrite-migrate-java:3.42.1",
     "recipe_list": []
+  },
+  {
+    "recipe": "refinery.RelocateMySql",
+    "display_name": "refinery.RelocateMySql",
+    "description": "Bounded exact security remediation; fresh graph and OSV verification required.",
+    "repository": "refinery",
+    "file_path": "src/refinery_ai/modernization/transformations.py",
+    "source_revision": "policy-1",
+    "artifact": "org.openrewrite:rewrite-maven:8.90.2",
+    "recipe_list": []
+  },
+  {
+    "recipe": "refinery.UpgradeBootFamily",
+    "display_name": "refinery.UpgradeBootFamily",
+    "description": "Bounded exact security remediation; fresh graph and OSV verification required.",
+    "repository": "refinery",
+    "file_path": "src/refinery_ai/modernization/transformations.py",
+    "source_revision": "policy-1",
+    "artifact": "org.openrewrite:rewrite-maven:8.90.2",
+    "recipe_list": []
+  },
+  {
+    "recipe": "org.openrewrite.maven.AddProperty",
+    "display_name": "Add Maven project property",
+    "description": "Add a new property to the Maven project property. Prefers to add the property to the parent if the project has multiple modules.",
+    "repository": "openrewrite/rewrite",
+    "file_path": "rewrite-maven/META-INF/rewrite/recipes.csv",
+    "source_revision": "v8.90.2",
+    "artifact": "org.openrewrite:rewrite-maven:8.90.2",
+    "recipe_list": [],
+    "options_metadata": [
+      {
+        "name": "key",
+        "type": "String",
+        "displayName": "Key",
+        "description": "The name of the property key to be added.",
+        "example": "junit.version",
+        "required": true
+      },
+      {
+        "name": "value",
+        "type": "String",
+        "displayName": "Value",
+        "description": "The value of property to be added.",
+        "example": "4.13",
+        "required": true
+      },
+      {
+        "name": "preserveExistingValue",
+        "type": "Boolean",
+        "displayName": "Preserve existing value",
+        "description": "Preserve previous value if the property already exists in the pom file."
+      },
+      {
+        "name": "trustParent",
+        "type": "Boolean",
+        "displayName": "Trust parent POM",
+        "description": "If the parent defines a property with the same key, trust it even if the value isn't the same. Useful when you want to wait for the parent to have its value changed first. The parent is not trusted by default."
+      }
+    ]
+  },
+  {
+    "recipe": "org.openrewrite.maven.ChangeDependencyGroupIdAndArtifactId",
+    "display_name": "Change Maven dependency",
+    "description": "Change a Maven dependency coordinates. The `newGroupId` or `newArtifactId` **MUST** be different from before. Matching `<dependencyManagement>` coordinates are also updated if a `newVersion` or `versionPattern` is provided. Exclusions that reference the old dependency coordinates are preserved, and a sibling exclusion for the new coordinates is added alongside them.",
+    "repository": "openrewrite/rewrite",
+    "file_path": "rewrite-maven/META-INF/rewrite/recipes.csv",
+    "source_revision": "v8.90.2",
+    "artifact": "org.openrewrite:rewrite-maven:8.90.2",
+    "recipe_list": [],
+    "options_metadata": [
+      {
+        "name": "oldGroupId",
+        "type": "String",
+        "displayName": "Old groupId",
+        "description": "The old groupId to replace. The groupId is the first part of a dependency coordinate `com.google.guava:guava:VERSION`. Supports glob expressions.",
+        "example": "org.openrewrite.recipe",
+        "required": true
+      },
+      {
+        "name": "oldArtifactId",
+        "type": "String",
+        "displayName": "Old artifactId",
+        "description": "The old artifactId to replace. The artifactId is the second part of a dependency coordinate `com.google.guava:guava:VERSION`. Supports glob expressions.",
+        "example": "rewrite-testing-frameworks",
+        "required": true
+      },
+      {
+        "name": "newGroupId",
+        "type": "String",
+        "displayName": "New groupId",
+        "description": "The new groupId to use. Defaults to the existing group id.",
+        "example": "corp.internal.openrewrite.recipe"
+      },
+      {
+        "name": "newArtifactId",
+        "type": "String",
+        "displayName": "New artifactId",
+        "description": "The new artifactId to use. Defaults to the existing artifact id.",
+        "example": "rewrite-testing-frameworks"
+      },
+      {
+        "name": "newVersion",
+        "type": "String",
+        "displayName": "New version",
+        "description": "An exact version number or node-style semver selector used to select the version number.",
+        "example": "29.X"
+      },
+      {
+        "name": "versionPattern",
+        "type": "String",
+        "displayName": "Version pattern",
+        "description": "Allows version selection to be extended beyond the original Node Semver semantics. So for example,Setting 'version' to \"25-29\" can be paired with a metadata pattern of \"-jre\" to select Guava 29.0-jre",
+        "example": "-jre"
+      },
+      {
+        "name": "overrideManagedVersion",
+        "type": "Boolean",
+        "displayName": "Override managed version",
+        "description": "If the new dependency has a managed version, this flag can be used to explicitly set the version on the dependency. The default for this flag is `false`."
+      },
+      {
+        "name": "changeManagedDependency",
+        "type": "Boolean",
+        "displayName": "Update dependency management",
+        "description": "Also update the dependency management section. The default for this flag is `true`."
+      }
+    ]
+  },
+  {
+    "recipe": "org.openrewrite.maven.ChangeManagedDependencyGroupIdAndArtifactId",
+    "display_name": "Change Maven managed dependency groupId, artifactId and optionally the version",
+    "description": "Change the groupId, artifactId and optionally the version of a specified Maven managed dependency.",
+    "repository": "openrewrite/rewrite",
+    "file_path": "rewrite-maven/META-INF/rewrite/recipes.csv",
+    "source_revision": "v8.90.2",
+    "artifact": "org.openrewrite:rewrite-maven:8.90.2",
+    "recipe_list": [],
+    "options_metadata": [
+      {
+        "name": "oldGroupId",
+        "type": "String",
+        "displayName": "Old groupId",
+        "description": "The old groupId to replace. The groupId is the first part of a managed dependency coordinate `com.google.guava:guava:VERSION`. Supports glob expressions.",
+        "example": "org.openrewrite.recipe",
+        "required": true
+      },
+      {
+        "name": "oldArtifactId",
+        "type": "String",
+        "displayName": "Old artifactId",
+        "description": "The old artifactId to replace. The artifactId is the second part of a managed dependency coordinate `com.google.guava:guava:VERSION`. Supports glob expressions.",
+        "example": "rewrite-testing-frameworks",
+        "required": true
+      },
+      {
+        "name": "newGroupId",
+        "type": "String",
+        "displayName": "New groupId",
+        "description": "The new groupId to use. Defaults to the existing group id.",
+        "example": "corp.internal.openrewrite.recipe"
+      },
+      {
+        "name": "newArtifactId",
+        "type": "String",
+        "displayName": "New artifactId",
+        "description": "The new artifactId to use. Defaults to the existing artifact id.",
+        "example": "rewrite-testing-frameworks"
+      },
+      {
+        "name": "newVersion",
+        "type": "String",
+        "displayName": "New version",
+        "description": "The new version to use.",
+        "example": "2.0.0"
+      },
+      {
+        "name": "versionPattern",
+        "type": "String",
+        "displayName": "Version pattern",
+        "description": "Allows version selection to be extended beyond the original Node Semver semantics. So for example,Setting 'version' to \"25-29\" can be paired with a metadata pattern of \"-jre\" to select Guava 29.0-jre",
+        "example": "-jre"
+      }
+    ]
+  },
+  {
+    "recipe": "org.openrewrite.maven.ChangePropertyValue",
+    "display_name": "Change Maven project property value",
+    "description": "Changes the specified Maven project property value leaving the key intact.",
+    "repository": "openrewrite/rewrite",
+    "file_path": "rewrite-maven/META-INF/rewrite/recipes.csv",
+    "source_revision": "v8.90.2",
+    "artifact": "org.openrewrite:rewrite-maven:8.90.2",
+    "recipe_list": [],
+    "options_metadata": [
+      {
+        "name": "key",
+        "type": "String",
+        "displayName": "Key",
+        "description": "The name of the property key whose value is to be changed.",
+        "example": "junit.version",
+        "required": true
+      },
+      {
+        "name": "newValue",
+        "type": "String",
+        "displayName": "Value",
+        "description": "Value to apply to the matching property.",
+        "example": "4.13",
+        "required": true
+      },
+      {
+        "name": "addIfMissing",
+        "type": "Boolean",
+        "displayName": "Add if missing",
+        "description": "Add the property if it is missing from the pom file."
+      },
+      {
+        "name": "trustParent",
+        "type": "Boolean",
+        "displayName": "Trust parent POM",
+        "description": "Even if the parent defines a property with the same key, trust it even if the value isn't the same. Useful when you want to wait for the parent to have its value changed first. The parent is not trusted by default."
+      }
+    ]
   }
 ]

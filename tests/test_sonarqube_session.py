@@ -217,7 +217,7 @@ def test_modernization_graph_owns_one_server_and_resumes_with_a_new_one(
     tmp_path, monkeypatch, sonar, failure
 ):
     from test_modernization_models import intent
-    from test_modernization_progress import evidence
+    from test_modernization_monitor import complete_full_evidence
 
     from refinery_ai.config import Settings
     from refinery_ai.models import MigrationRun, RunStatus
@@ -225,7 +225,7 @@ def test_modernization_graph_owns_one_server_and_resumes_with_a_new_one(
     from refinery_ai.modernization.store import IntentPlanStore
     from refinery_ai.monitor.journals import JournalCatalog
 
-    observed = evidence(tmp_path, java="17")
+    observed = complete_full_evidence(tmp_path, java="17")
     collections = []
 
     def collect():
@@ -237,6 +237,7 @@ def test_modernization_graph_owns_one_server_and_resumes_with_a_new_one(
 
     def resolve(repository, target_java, mode, settings, **kwargs):
         plan = intent(tmp_path, plan_id=kwargs["plan_id"], mode=mode)
+        plan.evidence.extend(observed.references)
         IntentPlanStore(tmp_path).save(plan)
         return plan
 

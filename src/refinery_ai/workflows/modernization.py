@@ -61,6 +61,9 @@ def run_modernization_graph(
 
     if intent is None and request is None:
         raise ValueError("A saved destination or new request is required")
+    root_intent = intent
+    if intent is not None and progress is not None:
+        intent = runner.execution_intent(intent, progress)
     label = (
         f"{intent.mode.value} · Java {intent.requested_jdk}"
         if intent
@@ -100,6 +103,18 @@ def run_modernization_graph(
                 if o.disposition == "advisory"
             }
             reported = [advisory.get(p.objective_id, p) for p in reported]
+        from refinery_ai.modernization.sonar_coverage import sonar_coverage
+
+        findings = (
+            sonar_coverage(intent, latest_evidence, reported)
+            if intent and intent.mode == "full"
+            else []
+        )
+        if status == "completed" and intent is not None and intent.mode == "full":
+            unresolved = any(f["status"] != "fixed" for f in findings) or bool(fresh_limitations)
+            if unresolved:
+                status = "needs_review"
+                message = "Executable objectives verified; remaining findings require review"
         return ModernizationRunResult(
             plan_id=store.plan_id,
             status=status,
@@ -110,12 +125,19 @@ def run_modernization_graph(
                     [
                         *(current_limitations(intent, reported) if intent else []),
                         *fresh_limitations,
+                        *(
+                            [progress.followup_message]
+                            if progress and progress.followup_message
+                            else []
+                        ),
                     ]
                 )
             ),
             objectives=[
                 {"id": p.objective_id, "status": p.status, "reason": p.reason} for p in reported
             ],
+            followup_plans=progress.supplement_ids if progress else [],
+            findings=findings,
         )
 
     def analyze(state: ModeGraphState) -> ModeGraphState:
@@ -148,6 +170,13 @@ def run_modernization_graph(
         progress.objectives = check_objectives(intent, evidence, runner.receipts(progress))
         store.save(progress)
         if all(p.status in {"satisfied", "advisory"} for p in progress.objectives):
+            if runner.needs_followup(intent, evidence, progress):
+                if progress.cycles >= max_cycles:
+                    return {
+                        "result": finish("Maximum modernization cycle count reached"),
+                        "evidence": evidence,
+                    }
+                return {"evidence": evidence, "route": "plan"}
             report_progress("Verifying final build and tests")
             if not runner.verify_final(intent):
                 return {"result": finish("Final build/tests did not pass"), "evidence": evidence}
@@ -162,6 +191,13 @@ def run_modernization_graph(
                     "result": finish("Final objective verification is incomplete"),
                     "evidence": final,
                 }
+            if runner.needs_followup(intent, final, progress):
+                if progress.cycles >= max_cycles:
+                    return {
+                        "result": finish("Maximum modernization cycle count reached"),
+                        "evidence": final,
+                    }
+                return {"evidence": final, "route": "plan"}
             return {
                 "result": finish(
                     "All executable objectives and final build/tests verified", "completed"
@@ -176,7 +212,7 @@ def run_modernization_graph(
         return {"evidence": evidence, "route": "plan"}
 
     def plan(state: ModeGraphState) -> ModeGraphState:
-        nonlocal intent, progress
+        nonlocal intent, progress, root_intent
         if intent is None:
             assert request is not None
             intent = runner.resolve_initial(request, state["evidence"], store.plan_id)
@@ -186,9 +222,17 @@ def run_modernization_graph(
                 return {
                     "result": finish("Destination blocked: " + "; ".join(intent.blocked_reasons))
                 }
+            root_intent = intent
             progress = runner.prepare_execution(intent, store)
             return {"route": "analyze"}
         assert progress is not None
+        if all(
+            p.status in {"satisfied", "advisory"} for p in progress.objectives
+        ) and runner.needs_followup(intent, state["evidence"], progress):
+            assert root_intent is not None
+            report_progress("Planning follow-up repairs for remaining findings")
+            intent = runner.extend_execution(root_intent, state["evidence"], progress, store)
+            return {"route": "analyze"}
         report = plan_batch(
             intent, progress, state["evidence"], runner.settings, runner.receipts(progress)
         )
@@ -207,6 +251,7 @@ def run_modernization_graph(
 
     def migrate(state: ModeGraphState) -> ModeGraphState:
         assert intent is not None and progress is not None
+        runner.validate_pending_child(progress, state["child"], intent)
         result = runner.migrate(state["child"])
         if result.status != RunStatus.COMPLETED:
             return {
