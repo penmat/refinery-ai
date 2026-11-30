@@ -4,7 +4,9 @@
 
 # Refinery AI
 
-Refinery AI is an early-stage, safe-by-default modernization factory for Java applications. It discovers the contents of a project, builds a local context graph, creates a typed migration plan, routes deterministic work through OpenRewrite, uses AI for patching when needed, and verifies every approved step. Its model layer is provider-neutral: planning, chat, and the current AI repair path can use hosted models or local open models served by Ollama.
+Refinery AI is an early-stage, safe-by-default modernization factory for Java applications. It discovers the contents of a project, builds a local context graph, creates a typed migration plan, routes deterministic work through OpenRewrite, uses AI for patching when needed, and verifies every approved step. Its model layer is provider-neutral: planning, chat, and internal AI repair can use hosted models or open models served by local or remote Ollama instances.
+
+Refinery is also **bring your own agent**: let it patch code on its own using minimal, scoped context to limit source-code exposure, or use a supported coding agent of your choosing—pi, OpenCode, Codex, or Claude Code. You choose the model and repair backend; Refinery retains control of verification, retry limits, and acceptance of changes.
 
 Version **0.1.0** is a runnable architectural foundation. Discovery, CodeGraph indexing, catalog-constrained planning, safety gates, OpenRewrite execution, build verification, repair budgets, structured model outputs, and run reports are implemented. Repository investigation uses a read-only Harness FileSystem/RepoContext pilot and a safe assessment Shell profile behind the `RepositoryEnvironment` seam.
 
@@ -609,16 +611,20 @@ This supplies the reporting foundation; a live viewer is not included yet.
 
 Settings use the `REFINERY_` prefix and may be placed in `.env`. See `.env.example`.
 
-### Local and open models
+### Local and remote Ollama models
 
 Refinery can run its planner, chat command, and AI repair mechanism against open models hosted by
-Ollama. Point both model settings at Ollama model names and provide the local endpoint:
+local or remote Ollama instances. Point both model settings at Ollama model names and provide the endpoint:
 
 ```dotenv
 REFINERY_PLANNER_MODEL=ollama:gemma4:latest
 REFINERY_REPAIR_MODEL=ollama:gemma4:latest
 REFINERY_OLLAMA_BASE_URL=http://localhost:11434
 ```
+
+For a remote Ollama instance, set `REFINERY_OLLAMA_BASE_URL` to that server's URL.
+For AI repair against a remote endpoint, use `--repair-mode configured-provider`;
+`--repair-mode local` requires a local endpoint.
 
 No `OPENAI_API_KEY` is needed for this configuration. Model capability still matters: planning
 uses tools and structured output, while repair must reliably return typed, file-scoped replacement
@@ -630,7 +636,7 @@ for repair—by configuring the two model settings independently.
 | `OPENAI_API_KEY` | none | OpenAI API key loaded from the environment or `.env` |
 | `REFINERY_PLANNER_MODEL` | `openai:gpt-5.6-luna` | Planner/chat model; supports `openai:` and `ollama:` identifiers |
 | `REFINERY_REPAIR_MODEL` | `openai:gpt-5.6-luna` | AI repair model; supports `openai:` and `ollama:` identifiers |
-| `REFINERY_OLLAMA_BASE_URL` | none | Ollama endpoint, such as `http://localhost:11434` |
+| `REFINERY_OLLAMA_BASE_URL` | none | Local or remote Ollama endpoint, such as `http://localhost:11434` |
 | `REFINERY_OTEL_ENABLED` | `false` | Export Refinery workflow and LiteLLM telemetry over OTLP/HTTP |
 | `REFINERY_OTEL_SERVICE_NAME` | `refinery-ai` | OpenTelemetry service name |
 | `REFINERY_OTEL_ENDPOINT` | `http://localhost:4318` | OTLP/HTTP base endpoint; signal paths are added automatically |
