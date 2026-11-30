@@ -10,8 +10,6 @@ Refinery is also **bring your own agent**: let it patch code on its own using mi
 
 Version **0.1.0** is a runnable architectural foundation. Discovery, CodeGraph indexing, catalog-constrained planning, safety gates, OpenRewrite execution, build verification, repair budgets, structured model outputs, and run reports are implemented. Repository investigation uses a read-only Harness FileSystem/RepoContext pilot and a safe assessment Shell profile behind the `RepositoryEnvironment` seam.
 
-AI repair is optional and supports five backends. The default `internal` backend sends the build failure and a narrow allowlist of relevant files to a model, which returns typed file replacements. The `pi`, `opencode`, `codex`, and `claude` backends run an installed coding agent in the migration worktree so it can investigate across files and run build commands. All receive a bounded number of attempts. Internal repair rejects out-of-scope or unsafe proposals. Refinery verifies candidates, rolls back non-improving edits, and checkpoints only green migrations.
-
 ## Architecture
 
 ```text
@@ -40,7 +38,7 @@ AI repair is optional and supports five backends. The default `internal` backend
                 └───────────────────┘
 ```
 
-The factory owns migration control flow, verification, acceptance, and retry limits. The internal backend validates scoped file replacements; the external coding-agent backends edit the isolated migration worktree directly. LangGraph/LangChain model calls return validated Pydantic structures at bounded reasoning points.
+The factory owns migration control flow, verification, acceptance, and retry limits. LangGraph/LangChain model calls return validated Pydantic structures at bounded reasoning points.
 
 ## What v0.1 does
 
@@ -134,14 +132,19 @@ replace libraries or rewrite architecture.
 Deterministic repairs run first. Model repair is disabled by default for `migrate`
 and profile `run`; enable it with `--repair-mode configured-provider`.
 `run-corpus` enables model repair by default, and accepts `--no-ai-patching` to disable it.
-The default backend remains `internal`, with its selected-file disclosure scope:
+
+The default `internal` backend sends the build failure and a narrow allowlist of
+relevant files to the configured model, which returns typed file replacements.
+Refinery rejects out-of-scope or unsafe proposals.
 
 ```bash
 uv run refinery migrate /path/to/java-project --apply \
   --repair-mode configured-provider --repair-backend internal
 ```
 
-External agents must already be installed, authenticated, and configured. Confirm
+The `pi`, `opencode`, `codex`, and `claude` backends run your chosen coding agent
+in the migration worktree, where it can investigate across files, edit code, and
+run build commands. External agents must already be installed, authenticated, and configured. Confirm
 that a one-shot invocation works outside Refinery first. Refinery does not install
 agents or manage credentials. External adapters require macOS or Linux (POSIX
 process groups).
@@ -214,7 +217,8 @@ network access. Existing agent/project trust rules remain effective.
 For local models, configure a supported local provider in the agent and use
 `--repair-mode configured-provider`. Refinery cannot establish an external agent's
 effective endpoint, so strict `--repair-mode local` remains available only for
-internal repair. Planner model configuration remains independent.
+internal repair and requires `REFINERY_OLLAMA_BASE_URL` to resolve to `localhost`,
+`127.0.0.1`, or `::1`. Planner model configuration remains independent.
 
 Each attempt uses `REFINERY_COMMAND_TIMEOUT_SECONDS` (default 900) and bounded
 output capture. Nonzero exit, missing executable, timeout, unexpected staging or
@@ -546,20 +550,10 @@ After execution, apply mode fast-forwards the source checkout to the last verifi
 default. Thus, successful recipes are applied even when a later recipe fails and is rolled back.
 Use `--no-apply-result` to leave all verified changes isolated in their worktrees instead.
 
-AI repair is disabled by default for individual `migrate` and `run` commands. After deterministic
-repair has been tried, the selected backend receives the failed recipe and build diagnostics.
-The default internal backend uses a narrow allowlist of relevant files and typed replacements;
-pi can investigate the migration worktree and edit files directly.
-
-For internal repair, `--repair-mode local` requires `REFINERY_OLLAMA_BASE_URL` to resolve to
-`localhost`, `127.0.0.1`, or `::1`. Internal configured-provider repair uses
-`REFINERY_REPAIR_MODEL`. For pi, use configured-provider policy with the model/provider already
-configured in pi, or supply external agent overrides as described in
-[Choosing a repair backend](#choosing-a-repair-backend).
-
-Refinery rolls back candidates unless the build improves, and only a green build can be
-checkpointed. Corpus runs enable configured-provider repair by default;
-pass `--no-ai-patching` to disable it.
+If deterministic repair cannot resolve a failure, optional AI repair can attempt
+a fix before the step is marked failed. See
+[Choosing a repair backend](#choosing-a-repair-backend) for enablement, model and
+agent configuration, and verification safeguards.
 
 Subsequent planning runs read the retained failed-step records as repository-specific evidence.
 Previously failed recipes are shown to the planner and excluded from the next persisted plan, so
