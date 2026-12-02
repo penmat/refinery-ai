@@ -380,3 +380,64 @@ it("shows a blocked destination in the run summary and event history", async () 
     }).length,
   ).toBe(2);
 });
+
+it.each(["analyze", "plan", "migrate"])(
+  "shows the failure reason when a completed review-required %s visit is opened",
+  async (phase) => {
+    const run: Run = {
+      run_id: "d".repeat(32),
+      kind: "modernization",
+      profile: "Review required",
+      parent_run_id: null,
+      parent_execution_id: null,
+      status: "needs_review",
+      first_seen: null,
+      last_seen: null,
+      event_count: 1,
+      diagnostics: [],
+    };
+    const snapshot: Snapshot = {
+      run,
+      cursor: 1,
+      diagnostics: [],
+      topology: {
+        kind: "modernization",
+        version: "1",
+        historical: true,
+        nodes: [],
+        edges: [],
+      },
+      events: [
+        {
+          schema_version: 1,
+          run_id: run.run_id,
+          sequence: 1,
+          timestamp: "2026-11-20T17:00:00Z",
+          event_id: "end",
+          execution_id: "analysis",
+          phase,
+          lifecycle: "completed",
+          generation: 0,
+          outcome: "needs_review",
+          failure_reason: "Baseline validation failed",
+        },
+      ],
+    };
+    vi.stubGlobal("EventSource", Stream);
+    vi.stubGlobal("fetch", async (path: string) => ({
+      ok: true,
+      json: async () =>
+        path === "/api/runs" ? { runs: [run], diagnostics: [] } : snapshot,
+    }));
+    render(<App />);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: new RegExp(`${phase}.*needs review`),
+      }),
+    );
+    const visit = screen
+      .getByRole("heading", { name: "Step details" })
+      .closest("aside");
+    expect(visit?.textContent).toContain("Baseline validation failed");
+  },
+);

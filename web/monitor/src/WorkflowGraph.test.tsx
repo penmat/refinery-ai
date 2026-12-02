@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { WorkflowGraph } from "./WorkflowGraph";
 import { applyEvents, emptyState, type Run } from "./state";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 it.each(["profile", "modernization"] as const)(
@@ -146,3 +153,102 @@ it("shows current analysis activity and clears it on completion", () => {
   );
   expect(screen.queryByText("Starting SonarQube")).toBeNull();
 });
+
+it.each([0, 260])(
+  "keeps measured graph nodes visible after live updates (initial width %i)",
+  async (initialWidth) => {
+    const observers: { targets: Set<Element>; notify: () => void }[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        targets = new Set<Element>();
+        constructor(callback: ResizeObserverCallback) {
+          observers.push({
+            targets: this.targets,
+            notify: () =>
+              callback(
+                [...this.targets].map(
+                  (target) => ({ target }) as ResizeObserverEntry,
+                ),
+                this as unknown as ResizeObserver,
+              ),
+          });
+        }
+        observe(target: Element) {
+          this.targets.add(target);
+        }
+        unobserve(target: Element) {
+          this.targets.delete(target);
+        }
+        disconnect() {
+          this.targets.clear();
+        }
+      },
+    );
+    vi.stubGlobal(
+      "DOMMatrixReadOnly",
+      class {
+        m22 = 1;
+      },
+    );
+    let width = initialWidth;
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
+      () => width,
+    );
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(120);
+    const start = {
+      schema_version: 1 as const,
+      run_id: "live",
+      event_id: "start",
+      execution_id: "visit",
+      sequence: 1,
+      timestamp: "2026-11-20T00:00:00Z",
+      phase: "analyze",
+      lifecycle: "started" as const,
+      generation: 0,
+    };
+    const state = applyEvents(emptyState(), [start]);
+    const props = {
+      topology: {
+        kind: "modernization" as const,
+        version: "1",
+        historical: true,
+        nodes: [{ id: "analyze", label: "Analyze" }],
+        edges: [],
+      },
+      selected: null,
+      onSelect: () => {},
+      childrenByNode: {},
+    };
+    const view = render(<WorkflowGraph {...props} state={state} />);
+    await act(async () => {
+      observers.forEach((observer) => observer.notify());
+    });
+    const node =
+      view.container.querySelector<HTMLElement>(".react-flow__node")!;
+    if (initialWidth === 0) {
+      expect(node.style.visibility).toBe("hidden");
+      width = 260;
+      await act(async () => {
+        observers.forEach((observer) => observer.notify());
+      });
+    }
+    expect(node.style.visibility).toBe("visible");
+    view.rerender(
+      <WorkflowGraph
+        {...props}
+        state={applyEvents(state, [
+          {
+            ...start,
+            event_id: "done",
+            sequence: 2,
+            lifecycle: "completed",
+          },
+        ])}
+      />,
+    );
+    expect(screen.getByText("completed")).toBeTruthy();
+    // Status changes don't resize this node: it must not wait for another size notification.
+    expect(node.style.visibility).toBe("visible");
+  },
+);

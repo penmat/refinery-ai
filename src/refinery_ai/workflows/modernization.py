@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from typing import Any, TypedDict
@@ -254,8 +255,27 @@ def run_modernization_graph(
         runner.validate_pending_child(progress, state["child"], intent)
         result = runner.migrate(state["child"])
         if result.status != RunStatus.COMPLETED:
+            message = "Migration failed or requires review"
+            failed = next(
+                (step for step in reversed(result.steps) if step.status != RunStatus.COMPLETED),
+                None,
+            )
+            if failed is not None:
+                message += f": {failed.step_id}: {failed.message}"
+                check = failed.verification or failed.execution
+                if check is not None and not check.green:
+                    output = re.sub(
+                        r"\x1b\[[0-?]*[ -/]*[@-~]", "", check.stdout + "\n" + check.stderr
+                    )
+                    errors = [
+                        line.strip()
+                        for line in output.splitlines()
+                        if line.strip().startswith("[ERROR]")
+                    ]
+                    if errors:
+                        message += "; " + " | ".join(errors[:3])[:1200]
             return {
-                "result": finish("Migration failed or requires review"),
+                "result": finish(message),
                 "child_run_id": result.run_id,
             }
         evidence = runner.collect(intent)

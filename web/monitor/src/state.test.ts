@@ -59,6 +59,13 @@ describe("execution history", () => {
       ),
     ).toBe("failed");
   });
+  it("marks a completed node requiring review as needing attention", () => {
+    const state = applyEvents(emptyState(), [
+      event(1),
+      event(2, { lifecycle: "completed", outcome: "needs_review" }),
+    ]);
+    expect(nodeStatus(state, "verify_candidate")).toBe("needs attention");
+  });
   it("does not invent tokens, cost, elapsed completion or worker liveness", () => {
     const state = applyEvents(emptyState(), [event(1)]);
     expect(summarize(state).tokens).toBeNull();

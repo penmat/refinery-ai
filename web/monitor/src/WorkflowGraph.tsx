@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { NodeHistory } from "./NodeHistory";
 import {
   nodeExecutionHistory,
@@ -13,6 +13,7 @@ import {
   Position,
   MarkerType,
   type NodeProps,
+  type NodeChange,
 } from "@xyflow/react";
 import dagre from "@dagrejs/dagre";
 import {
@@ -119,6 +120,26 @@ export function WorkflowGraph({
   childrenByNode: Record<string, number>;
   migrationRuns?: Run[];
 }) {
+  const [measurements, setMeasurements] = useState<
+    Record<string, { width: number; height: number }>
+  >({});
+  const onNodesChange = useCallback((changes: NodeChange[]) => {
+    setMeasurements((current) => {
+      let next = current;
+      for (const change of changes) {
+        if (change.type !== "dimensions" || !change.dimensions) continue;
+        const previous = current[change.id];
+        if (
+          previous?.width === change.dimensions.width &&
+          previous?.height === change.dimensions.height
+        )
+          continue;
+        if (next === current) next = { ...current };
+        next[change.id] = change.dimensions;
+      }
+      return next;
+    });
+  }, []);
   const showsHistory = (id: string) =>
     topology.kind === "migration" ? id === "execute_recipe" : id === "migrate";
   const positions = useMemo(() => {
@@ -152,6 +173,8 @@ export function WorkflowGraph({
     id: n.id,
     type: "workflow",
     position: positions[n.id],
+    // Controlled nodes must retain measured sizes across event/status updates.
+    measured: measurements[n.id],
     data: {
       runId: state.runId,
       showHistory: showsHistory(n.id),
@@ -196,6 +219,7 @@ export function WorkflowGraph({
   return (
     <ReactFlow
       nodes={nodes}
+      onNodesChange={onNodesChange}
       edges={edges}
       nodeTypes={nodeTypes}
       fitView

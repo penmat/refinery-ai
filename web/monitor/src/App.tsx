@@ -510,6 +510,11 @@ export default function App() {
                     <div className="detail-content">
                       <span className="eyebrow">WORKFLOW NODE</span>
                       <h2>{label(selectedNode)}</h2>
+                      {visits[0]?.failure_reason && (
+                        <p className="detail-note">
+                          {visits[0].failure_reason}
+                        </p>
+                      )}
                       {selectedNode === "analyze" ? (
                         <AnalysisDetails visit={visits[0]} />
                       ) : selectedNode === "migrate" ? (

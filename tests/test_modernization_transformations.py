@@ -93,3 +93,27 @@ def test_framework_wrapper_pins_parent_and_compatibility_source_changes():
     changes = [entry["org.openrewrite.java.ChangePackage"] for entry in entries[1:]]
     assert {c["oldPackageName"] for c in changes} >= {"javax.persistence", "javax.servlet"}
     assert all(not c["recursive"] for c in changes if c["oldPackageName"] == "javax.transaction")
+
+
+def test_boot2_bridge_preserves_used_validation_before_parent_upgrade():
+    from refinery_ai.modernization.transformations import recipe_entries
+
+    entries = recipe_entries(
+        "refinery.PrepareJavaFramework",
+        {
+            "groupId": "org.springframework.boot",
+            "artifactId": "spring-boot-starter-parent",
+            "newVersion": "2.7.18",
+            "migrateJakarta": False,
+        },
+    )
+    assert entries[0] == {
+        "org.openrewrite.maven.AddDependency": {
+            "groupId": "org.springframework.boot",
+            "artifactId": "spring-boot-starter-validation",
+            "version": "2.7.18",
+            "onlyIfUsing": "javax.validation..*",
+            "acceptTransitive": False,
+        }
+    }
+    assert entries[1]["org.openrewrite.maven.UpgradeParentVersion"]["newVersion"] == "2.7.18"
