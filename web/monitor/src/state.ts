@@ -40,6 +40,7 @@ export interface MonitorEvent {
   generation: number;
   progress_message?: string | null;
   outcome?: string | null;
+  failure_reason?: string | null;
   analysis?: AnalysisSummary | null;
   child_run_id?: string | null;
   estimated_cost_usd?: number | null;

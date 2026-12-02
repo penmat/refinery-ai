@@ -91,6 +91,7 @@ def test_blocked_destination_is_visible_without_executing_nodes(tmp_path):
     result = ModernizationRunner(tmp_path, Settings()).run(plan.plan_id, apply=True)
     snapshot = JournalCatalog(tmp_path, Settings().state_directory).snapshot(plan.plan_id)
     assert result.status == snapshot.run.status == "needs_review"
+    assert snapshot.events[-1].failure_reason == result.message
     assert not any(e.phase == "migrate" for e in snapshot.events)
 
 
@@ -274,6 +275,14 @@ def test_new_request_is_monitored_before_destination_exists(tmp_path, monkeypatc
     assert any(e.phase == "plan" and e.lifecycle == "usage" for e in snapshot.events)
     assert calls[:2] == ["analyze", "resolve"]
     assert ("migrate" in calls) != blocked
+    if blocked:
+        assert snapshot.events[-1].failure_reason == result.message
+        assert (
+            next(
+                e for e in snapshot.events if e.phase == "plan" and e.lifecycle == "completed"
+            ).failure_reason
+            == result.message
+        )
     assert not snapshot.diagnostics
     assert {e.generation for e in snapshot.events} == {0}
 

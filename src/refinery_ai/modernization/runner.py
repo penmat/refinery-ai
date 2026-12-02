@@ -223,7 +223,13 @@ class ModernizationRunner:
                     modernization_monitor_id(intent.plan_id),
                     graph_topology(build_modernization_graph(), "modernization"),
                 )
-                reporter.emit("run", "completed", uuid4().hex, outcome="needs_review")
+                reporter.emit(
+                    "run",
+                    "completed",
+                    uuid4().hex,
+                    outcome="needs_review",
+                    failure_reason="Destination blocked: " + "; ".join(intent.blocked_reasons),
+                )
             finally:
                 reporter.close()
             return ModernizationRunResult(

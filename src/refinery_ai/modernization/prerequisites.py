@@ -70,6 +70,9 @@ def java_prerequisites(
     if current and not compatibility.supports(current, target_java):
 
         def numeric(value: str) -> tuple[int, ...]:
+            # Older Spring Boot stable releases use this suffix. Other qualifiers
+            # remain unorderable here; do not treat RC/milestone builds as releases.
+            value = value.removesuffix(".RELEASE")
             if not re.fullmatch(r"\d+(\.\d+)*", value):
                 raise ValueError(
                     "Cannot establish framework prerequisite order for a qualified version"

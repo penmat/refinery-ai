@@ -325,6 +325,11 @@ def run_modernization_graph(
                     "completed",
                     execution_id,
                     outcome=update["result"].status if "result" in update else None,
+                    failure_reason=(
+                        update["result"].message
+                        if "result" in update and update["result"].status != "completed"
+                        else None
+                    ),
                     child_run_id=update.get("child_run_id") if name == "migrate" else None,
                     migrations=migrations,
                     analysis=analysis,
@@ -370,7 +375,13 @@ def run_modernization_graph(
                 )
             raise
         outcome = ModernizationRunResult.model_validate(result["result"])
-        reporter.emit("run", "completed", uuid4().hex, outcome=outcome.status)
+        reporter.emit(
+            "run",
+            "completed",
+            uuid4().hex,
+            outcome=outcome.status,
+            failure_reason=outcome.message if outcome.status != "completed" else None,
+        )
         return outcome
     finally:
         reporter.close()

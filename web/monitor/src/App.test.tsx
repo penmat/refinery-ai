@@ -310,3 +310,73 @@ it("retains timestamped analysis progress in activity history after completion",
   expect(row?.querySelector(".event-time")?.textContent).not.toBe("");
   expect(row?.querySelector(".event-phase")?.textContent).toContain("analyze");
 });
+
+it("shows a blocked destination in the run summary and event history", async () => {
+  const run: Run = {
+    run_id: "a".repeat(32),
+    profile: "Full migration",
+    kind: "modernization",
+    parent_run_id: null,
+    parent_execution_id: null,
+    status: "needs_review",
+    first_seen: null,
+    last_seen: null,
+    event_count: 3,
+    diagnostics: [],
+  };
+  const base = {
+    schema_version: 1 as const,
+    run_id: run.run_id,
+    execution_id: "analysis",
+    phase: "analyze",
+    generation: 0,
+    timestamp: "2026-11-20T17:00:00Z",
+  };
+  const snapshot: Snapshot = {
+    run,
+    cursor: 3,
+    diagnostics: [],
+    topology: {
+      kind: "modernization",
+      version: "1",
+      historical: true,
+      nodes: [],
+      edges: [],
+    },
+    events: [
+      { ...base, sequence: 1, event_id: "start", lifecycle: "started" },
+      {
+        ...base,
+        sequence: 2,
+        event_id: "progress",
+        lifecycle: "progress",
+        progress_message: "Starting SonarQube",
+      },
+      {
+        ...base,
+        phase: "run",
+        sequence: 3,
+        event_id: "end",
+        lifecycle: "completed",
+        outcome: "needs_review",
+        failure_reason: "Destination blocked: unsupported framework version",
+      },
+    ],
+  };
+  vi.stubGlobal("EventSource", Stream);
+  vi.stubGlobal("fetch", async (path: string) => ({
+    ok: true,
+    json: async () =>
+      path === "/api/runs" ? { runs: [run], diagnostics: [] } : snapshot,
+  }));
+  render(<App />);
+  await screen.findByRole("alert");
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Destination blocked: unsupported framework version",
+  );
+  expect(
+    screen.getAllByText("Destination blocked: unsupported framework version", {
+      exact: false,
+    }).length,
+  ).toBe(2);
+});

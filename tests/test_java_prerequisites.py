@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from test_modernization_resolver import evidence
 
 from refinery_ai.config import Settings
@@ -202,3 +203,30 @@ def test_bridge_cannot_ignore_a_previously_detected_framework_module(tmp_path):
     observed.module_versions["child"]["spring_boot"] = None
     states = check_objectives(plan, observed, [receipt])
     assert next(o.status for o in states if o.objective_id == bridge.id) == "pending"
+
+
+@pytest.mark.parametrize("version", ["2.2.6.RELEASE", "2.2.6"])
+def test_parking_framework_release_selects_java_bridge(tmp_path, version):
+    observed = project(tmp_path)
+    observed.snapshot.java_version = "9"
+    observed.snapshot.spring_boot_version = version
+    observed.module_versions = {".": {"java": "9", "spring_boot": version}}
+    plan = resolve_intent(
+        tmp_path, 21, "full", Settings(), planner=Planner(), evidence=observed, catalog=catalog()
+    )
+    assert not plan.blocked_reasons
+    bridge = next(o for o in plan.objectives if o.id == "java-framework")
+    assert bridge.transformations[0].options["newVersion"] == "2.7.18"
+
+
+@pytest.mark.parametrize(
+    "version", ["2.2.6.RC1", "2.2.6.M1", "2.2.6-SNAPSHOT", "2.2.6.RELEASE.bad"]
+)
+def test_unknown_or_prerelease_framework_still_blocks_ordering(tmp_path, version):
+    observed = project(tmp_path)
+    observed.snapshot.spring_boot_version = version
+    observed.module_versions["."]["spring_boot"] = version
+    plan = resolve_intent(
+        tmp_path, 21, "full", Settings(), planner=Planner(), evidence=observed, catalog=catalog()
+    )
+    assert any("qualified version" in reason for reason in plan.blocked_reasons)
