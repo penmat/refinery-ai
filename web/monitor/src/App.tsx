@@ -132,6 +132,15 @@ export default function App() {
     [runs, selectedRun, state.events],
   );
   const summary = summarize(state, children);
+  const latestGeneration = state.events.at(-1)?.generation;
+  const blockingReason = [...state.events]
+    .reverse()
+    .find(
+      (event) =>
+        event.phase === "run" &&
+        event.lifecycle === "completed" &&
+        event.generation === latestGeneration,
+    )?.failure_reason;
   const childrenByNode = useMemo(() => {
     const counts: Record<string, number> = {};
     children.forEach((child) => {
@@ -350,6 +359,11 @@ export default function App() {
                     : label(summary.status)}
                 </span>
               </div>
+              {blockingReason && (
+                <p className="detail-note" role="alert">
+                  {blockingReason}
+                </p>
+              )}
               {current?.kind === "profile" && (
                 <Scorecard
                   key={current.run_id}
@@ -665,7 +679,9 @@ export default function App() {
                           ) : null}
                         </span>
                         <span className="event-outcome">
-                          {event.progress_message ?? label(event.lifecycle)}
+                          {event.failure_reason ??
+                            event.progress_message ??
+                            label(event.lifecycle)}
                           {event.outcome && <> · {label(event.outcome)}</>}
                         </span>
                         <span className="event-time">

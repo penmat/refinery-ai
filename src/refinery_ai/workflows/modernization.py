@@ -14,7 +14,12 @@ from refinery_ai.models import RecipePlan, RunStatus
 from refinery_ai.modernization.batching import plan_batch
 from refinery_ai.modernization.evidence import ProjectEvidence
 from refinery_ai.modernization.models import ModernizationIntentPlan
-from refinery_ai.modernization.progress import ModernizationProgress, check_objectives
+from refinery_ai.modernization.progress import (
+    ModernizationProgress,
+    check_advisory,
+    check_objectives,
+    current_limitations,
+)
 from refinery_ai.modernization.runner import (
     ModernizationRequest,
     ModernizationRunner,
@@ -56,6 +61,9 @@ def run_modernization_graph(
 
     if intent is None and request is None:
         raise ValueError("A saved destination or new request is required")
+    root_intent = intent
+    if intent is not None and progress is not None:
+        intent = runner.execution_intent(intent, progress)
     label = (
         f"{intent.mode.value} · Java {intent.requested_jdk}"
         if intent
@@ -70,8 +78,11 @@ def run_modernization_graph(
         kind="modernization",
     )
     fresh_limitations: list[str] = []
+    latest_evidence: ProjectEvidence | None = None
 
     def record_coverage(evidence: ProjectEvidence) -> None:
+        nonlocal latest_evidence
+        latest_evidence = evidence
         fresh_limitations[:] = list(evidence.limitations)
         for purl, findings in evidence.vulnerabilities.items():
             for finding in findings:
@@ -82,18 +93,51 @@ def run_modernization_graph(
                     )
 
     def finish(message: str, status: str = "needs_review") -> ModernizationRunResult:
+        reported = list(progress.objectives) if progress else []
+        if intent is not None and latest_evidence is not None:
+            # Pending-child failure paths can bypass check_objectives after a fresh
+            # scan. Never report an advisory as fixed using only persisted progress.
+            advisory = {
+                o.id: check_advisory(o, latest_evidence)
+                for o in intent.objectives
+                if o.disposition == "advisory"
+            }
+            reported = [advisory.get(p.objective_id, p) for p in reported]
+        from refinery_ai.modernization.sonar_coverage import sonar_coverage
+
+        findings = (
+            sonar_coverage(intent, latest_evidence, reported)
+            if intent and intent.mode == "full"
+            else []
+        )
+        if status == "completed" and intent is not None and intent.mode == "full":
+            unresolved = any(f["status"] != "fixed" for f in findings) or bool(fresh_limitations)
+            if unresolved:
+                status = "needs_review"
+                message = "Executable objectives verified; remaining findings require review"
         return ModernizationRunResult(
             plan_id=store.plan_id,
             status=status,
             cycles=progress.cycles if progress else 0,
             message=message,
             limitations=list(
-                dict.fromkeys([*(intent.limitations if intent else []), *fresh_limitations])
+                dict.fromkeys(
+                    [
+                        *(current_limitations(intent, reported) if intent else []),
+                        *fresh_limitations,
+                        *(
+                            [progress.followup_message]
+                            if progress and progress.followup_message
+                            else []
+                        ),
+                    ]
+                )
             ),
             objectives=[
-                {"id": p.objective_id, "status": p.status, "reason": p.reason}
-                for p in (progress.objectives if progress else [])
+                {"id": p.objective_id, "status": p.status, "reason": p.reason} for p in reported
             ],
+            followup_plans=progress.supplement_ids if progress else [],
+            findings=findings,
         )
 
     def analyze(state: ModeGraphState) -> ModeGraphState:
@@ -126,6 +170,13 @@ def run_modernization_graph(
         progress.objectives = check_objectives(intent, evidence, runner.receipts(progress))
         store.save(progress)
         if all(p.status in {"satisfied", "advisory"} for p in progress.objectives):
+            if runner.needs_followup(intent, evidence, progress):
+                if progress.cycles >= max_cycles:
+                    return {
+                        "result": finish("Maximum modernization cycle count reached"),
+                        "evidence": evidence,
+                    }
+                return {"evidence": evidence, "route": "plan"}
             report_progress("Verifying final build and tests")
             if not runner.verify_final(intent):
                 return {"result": finish("Final build/tests did not pass"), "evidence": evidence}
@@ -140,6 +191,13 @@ def run_modernization_graph(
                     "result": finish("Final objective verification is incomplete"),
                     "evidence": final,
                 }
+            if runner.needs_followup(intent, final, progress):
+                if progress.cycles >= max_cycles:
+                    return {
+                        "result": finish("Maximum modernization cycle count reached"),
+                        "evidence": final,
+                    }
+                return {"evidence": final, "route": "plan"}
             return {
                 "result": finish(
                     "All executable objectives and final build/tests verified", "completed"
@@ -154,7 +212,7 @@ def run_modernization_graph(
         return {"evidence": evidence, "route": "plan"}
 
     def plan(state: ModeGraphState) -> ModeGraphState:
-        nonlocal intent, progress
+        nonlocal intent, progress, root_intent
         if intent is None:
             assert request is not None
             intent = runner.resolve_initial(request, state["evidence"], store.plan_id)
@@ -164,9 +222,17 @@ def run_modernization_graph(
                 return {
                     "result": finish("Destination blocked: " + "; ".join(intent.blocked_reasons))
                 }
+            root_intent = intent
             progress = runner.prepare_execution(intent, store)
             return {"route": "analyze"}
         assert progress is not None
+        if all(
+            p.status in {"satisfied", "advisory"} for p in progress.objectives
+        ) and runner.needs_followup(intent, state["evidence"], progress):
+            assert root_intent is not None
+            report_progress("Planning follow-up repairs for remaining findings")
+            intent = runner.extend_execution(root_intent, state["evidence"], progress, store)
+            return {"route": "analyze"}
         report = plan_batch(
             intent, progress, state["evidence"], runner.settings, runner.receipts(progress)
         )
@@ -185,6 +251,7 @@ def run_modernization_graph(
 
     def migrate(state: ModeGraphState) -> ModeGraphState:
         assert intent is not None and progress is not None
+        runner.validate_pending_child(progress, state["child"], intent)
         result = runner.migrate(state["child"])
         if result.status != RunStatus.COMPLETED:
             return {
@@ -258,6 +325,11 @@ def run_modernization_graph(
                     "completed",
                     execution_id,
                     outcome=update["result"].status if "result" in update else None,
+                    failure_reason=(
+                        update["result"].message
+                        if "result" in update and update["result"].status != "completed"
+                        else None
+                    ),
                     child_run_id=update.get("child_run_id") if name == "migrate" else None,
                     migrations=migrations,
                     analysis=analysis,
@@ -303,7 +375,13 @@ def run_modernization_graph(
                 )
             raise
         outcome = ModernizationRunResult.model_validate(result["result"])
-        reporter.emit("run", "completed", uuid4().hex, outcome=outcome.status)
+        reporter.emit(
+            "run",
+            "completed",
+            uuid4().hex,
+            outcome=outcome.status,
+            failure_reason=outcome.message if outcome.status != "completed" else None,
+        )
         return outcome
     finally:
         reporter.close()

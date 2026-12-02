@@ -17,6 +17,20 @@ DEPENDENCY_RECIPES = frozenset(
 
 
 def validate_options(recipe: str, options: dict[str, str | int | bool]) -> None:
+    if recipe in {"refinery.RelocateMySql", "refinery.UpgradeBootFamily"}:
+        from refinery_ai.modernization.security import BOOT_FAMILIES
+
+        required = (
+            {"newVersion"} if recipe == "refinery.RelocateMySql" else {"property", "newVersion"}
+        )
+        if set(options) != required or (
+            recipe == "refinery.UpgradeBootFamily" and options.get("property") not in BOOT_FAMILIES
+        ):
+            raise ValueError("Unsupported security repair options")
+        if not isinstance(options["newVersion"], str):
+            raise ValueError("Exact target version required")
+        exact_version(options["newVersion"])
+        return
     if recipe in {"refinery.UpgradeSpringBoot", "refinery.PrepareJavaFramework"}:
         if set(options) != {"groupId", "artifactId", "newVersion", "migrateJakarta"}:
             raise ValueError("Unsupported framework options")
@@ -68,6 +82,39 @@ def recipe_entries(
 ) -> list[dict[str, dict[str, str | int | bool]]]:
     """Build the bounded, atomic wrapper for a saved transformation."""
     validate_options(recipe, options)
+    if recipe == "refinery.RelocateMySql":
+        coordinate = {
+            "oldGroupId": "mysql",
+            "oldArtifactId": "mysql-connector-java",
+            "newGroupId": "com.mysql",
+            "newArtifactId": "mysql-connector-j",
+            "newVersion": options["newVersion"],
+        }
+        return [
+            {
+                "org.openrewrite.maven.ChangeDependencyGroupIdAndArtifactId": {
+                    **coordinate,
+                    "changeManagedDependency": True,
+                    "overrideManagedVersion": True,
+                }
+            },
+            {"org.openrewrite.maven.ChangeManagedDependencyGroupIdAndArtifactId": coordinate},
+        ]
+    if recipe == "refinery.UpgradeBootFamily":
+        return [
+            {
+                "org.openrewrite.maven.AddProperty": {
+                    "key": options["property"],
+                    "value": options["newVersion"],
+                }
+            },
+            {
+                "org.openrewrite.maven.ChangePropertyValue": {
+                    "key": options["property"],
+                    "newValue": options["newVersion"],
+                }
+            },
+        ]
     if recipe not in {"refinery.UpgradeSpringBoot", "refinery.PrepareJavaFramework"}:
         return [{recipe: options}]
     pin = (

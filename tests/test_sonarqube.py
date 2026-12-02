@@ -182,8 +182,18 @@ def test_client_paginates_issues_and_uses_bearer_authentication() -> None:
         query = parse_qs(urlparse(request.full_url).query)
         page = query.get("p", ["1"])[0]
         if page == "1":
-            return FakeResponse({"issues": [{"key": "one"}], "paging": {"total": 2}})
-        return FakeResponse({"issues": [{"key": "two"}], "paging": {"total": 2}})
+            return FakeResponse(
+                {
+                    "issues": [{"key": "one"}],
+                    "paging": {"total": 2, "pageIndex": int(page), "pageSize": 1},
+                }
+            )
+        return FakeResponse(
+            {
+                "issues": [{"key": "two"}],
+                "paging": {"total": 2, "pageIndex": int(page), "pageSize": 1},
+            }
+        )
 
     client = SonarQubeClient("http://127.0.0.1:9000", token="secret", open_url=open_url)
 
@@ -494,3 +504,46 @@ def test_ambiguous_launch_cleans_only_owned_container(error, owned):
     removals = [c for c in commands if c[:2] == ["docker", "rm"]]
     assert bool(removals) == owned
     assert label and label.startswith("io.refinery.sonarqube.owner=")
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {},
+        {"issues": []},
+        {"issues": [], "paging": {}},
+        {"issues": ["invalid"], "paging": {"total": 1, "pageIndex": 1, "pageSize": 500}},
+        {"issues": [], "paging": {"total": "0", "pageIndex": 1, "pageSize": 500}},
+    ],
+)
+def test_client_rejects_missing_or_malformed_issue_coverage(response):
+    pages = iter([response])
+    client = SonarQubeClient("http://localhost", open_url=lambda *a, **k: FakeResponse(next(pages)))
+    with pytest.raises(SonarQubeError):
+        client.issues("project")
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        {"issues": [], "paging": {"total": 2, "pageIndex": 2, "pageSize": 1}},
+        {"issues": [{"key": "two"}], "paging": {"total": 3, "pageIndex": 2, "pageSize": 1}},
+        {"issues": [{"key": "two"}], "paging": {"total": 2, "pageIndex": 1, "pageSize": 1}},
+    ],
+)
+def test_client_rejects_incomplete_or_inconsistent_issue_pages(second):
+    pages = iter(
+        [
+            {"issues": [{"key": "one"}], "paging": {"total": 2, "pageIndex": 1, "pageSize": 1}},
+            second,
+        ]
+    )
+    client = SonarQubeClient("http://localhost", open_url=lambda *a, **k: FakeResponse(next(pages)))
+    with pytest.raises(SonarQubeError):
+        client.issues("project")
+
+
+def test_client_accepts_explicit_complete_empty_issue_page():
+    response = {"issues": [], "paging": {"total": 0, "pageIndex": 1, "pageSize": 500}}
+    client = SonarQubeClient("http://localhost", open_url=lambda *a, **k: FakeResponse(response))
+    assert client.issues("project") == []

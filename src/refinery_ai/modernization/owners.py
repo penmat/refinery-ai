@@ -33,11 +33,14 @@ def pom_owners(content: str) -> dict[tuple[str, str], dict[str, Any]]:
                 continue
             raw = node.findtext("version")
             match = re.fullmatch(r"\$\{([^}]+)\}", raw or "")
+            previous = owners.get((group, artifact))
             owners[(group, artifact)] = {
                 "kind": "bom" if node.findtext("scope") == "import" else kind,
                 "version": resolve(raw),
                 "property": match[1] if match else None,
             }
+            if kind == "direct" and previous and previous.get("kind") in {"managed", "bom"}:
+                owners[(group, artifact)]["managed_override"] = previous
     return owners
 
 
@@ -52,7 +55,10 @@ def maven_owners(root: Path) -> dict[tuple[str, str], dict[str, Any]]:
             continue
         for key, value in owners.items():
             value["module"] = str(pom.parent.relative_to(root))
-            if key in result and result[key].get("version") != value.get("version"):
+            if key in result and (
+                result[key].get("version") != value.get("version")
+                or result[key].get("managed_override") != value.get("managed_override")
+            ):
                 value = {"kind": "ambiguous", "version": None, "module": "multiple"}
             result[key] = value
     return result

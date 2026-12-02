@@ -105,18 +105,38 @@ class SonarQubeClient:
     def issues(self, project_key: str) -> list[dict[str, Any]]:
         page = 1
         issues: list[dict[str, Any]] = []
+        expected_total: int | None = None
+        expected_size: int | None = None
         while True:
             response = self.get_json(
                 "/api/issues/search",
                 {"componentKeys": project_key, "resolved": "false", "ps": "500", "p": str(page)},
             )
-            batch = response.get("issues", [])
-            if not isinstance(batch, list):
-                raise SonarQubeError("SonarQube returned an invalid issues response")
-            issues.extend(item for item in batch if isinstance(item, dict))
-            paging = response.get("paging", {})
-            total = paging.get("total", len(issues)) if isinstance(paging, dict) else len(issues)
-            if len(issues) >= int(total) or not batch:
+            batch = response.get("issues")
+            paging = response.get("paging")
+            if (
+                not isinstance(batch, list)
+                or any(not isinstance(item, dict) for item in batch)
+                or not isinstance(paging, dict)
+                or any(
+                    type(paging.get(key)) is not int for key in ("total", "pageIndex", "pageSize")
+                )
+            ):
+                raise SonarQubeError("SonarQube returned an invalid issues response or paging")
+            total, size = paging["total"], paging["pageSize"]
+            if (
+                total < 0
+                or size <= 0
+                or size > 500
+                or paging["pageIndex"] != page
+                or (expected_total is not None and total != expected_total)
+                or (expected_size is not None and size != expected_size)
+                or len(batch) != min(size, total - len(issues))
+            ):
+                raise SonarQubeError("SonarQube returned incomplete or inconsistent issue pages")
+            expected_total, expected_size = total, size
+            issues.extend(batch)
+            if len(issues) == total:
                 return issues
             page += 1
 

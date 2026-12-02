@@ -1,5 +1,6 @@
 """Deterministic boundaries around model-selected destinations and batches."""
 
+import json
 import re
 
 from refinery_ai.models import RecipePlan
@@ -103,8 +104,65 @@ def validate_intent(plan: ModernizationIntentPlan, catalog: RecipeCatalogSession
     for objective in plan.objectives:
         if objective.disposition == "advisory":
             continue
+        if objective.category == "source" and objective.completion.kind == "finding":
+            from refinery_ai.modernization.source_rules import source_objective_supported
+
+            if not source_objective_supported(objective, plan.requested_jdk):
+                raise ValueError("Source recipe does not cover the saved finding rule")
         for step in objective.transformations:
             validate_transformation_scope(step, plan.mode, catalog)
+            if step.recipe in {"refinery.RelocateMySql", "refinery.UpgradeBootFamily"}:
+                from refinery_ai.modernization.security import boot_family_property
+
+                target = objective.target
+                if (
+                    plan.mode != "full"
+                    or objective.category != "security"
+                    or target is None
+                    or target.component != "dependency"
+                ):
+                    raise ValueError("Security repair requires a full-mode dependency target")
+                if step.recipe == "refinery.RelocateMySql" and (
+                    (target.group, target.artifact) != ("com.mysql", "mysql-connector-j")
+                    or target.version != step.options["newVersion"]
+                ):
+                    raise ValueError("Relocation differs from saved target")
+                if step.recipe == "refinery.UpgradeBootFamily" and (
+                    boot_family_property(target.group or "") != step.options["property"]
+                    or target.version.split(".")[0] != str(step.options["newVersion"]).split(".")[0]
+                ):
+                    raise ValueError("Family repair differs from saved target")
+                if step.recipe == "refinery.UpgradeBootFamily":
+                    prop = step.options["property"]
+                    if prop in {
+                        "postgresql.version",
+                        "tomcat.version",
+                        "log4j2.version",
+                        "spring-framework.version",
+                    }:
+                        if target.version != step.options["newVersion"]:
+                            raise ValueError("Family property differs from saved target")
+                    else:
+                        proven = False
+                        for reference in plan.evidence:
+                            if reference.id not in target.evidence_ids:
+                                continue
+                            try:
+                                proof = json.loads(reference.detail)
+                            except (ValueError, TypeError):
+                                continue
+                            if (
+                                isinstance(proof, dict)
+                                and proof.get("kind") == "boot-family-resolution"
+                                and proof.get("property") == prop
+                                and proof.get("property_version") == step.options["newVersion"]
+                                and isinstance(proof.get("members"), dict)
+                                and proof["members"].get(f"{target.group}:{target.artifact}")
+                                == target.version
+                            ):
+                                proven = True
+                        if not proven:
+                            raise ValueError("Family target lacks exact saved member resolution")
             match = re.search(r"Upgrade(?:Build)?ToJava(\d+)", step.recipe)
             if match and int(match[1]) > plan.requested_jdk:
                 raise ValueError("Recipe raises Java beyond saved target")

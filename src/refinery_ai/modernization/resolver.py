@@ -22,7 +22,12 @@ from refinery_ai.modernization.models import (
     TransformationSpec,
 )
 from refinery_ai.modernization.policy import mode_policy
-from refinery_ai.modernization.security import owner_remediation, remediation_candidates
+from refinery_ai.modernization.security import (
+    boot_family_property,
+    boot_family_remediation,
+    owner_remediation,
+    remediation_candidates,
+)
 from refinery_ai.modernization.store import IntentPlanStore
 from refinery_ai.modernization.validation import (
     SOURCE_RECIPES,
@@ -75,9 +80,12 @@ def _resolve_intent_once(
     goal: str | None = None,
     validation_feedback: str | None = None,
     plan_id: str | None = None,
+    followup: bool = False,
 ) -> ModernizationIntentPlan:
     root = repository.expanduser().resolve()
     mode = ModernizationMode(mode)
+    if followup and mode is not ModernizationMode.FULL:
+        raise ValueError("Follow-up remediation requires full mode")
     if target_java < 8:
         raise ValueError("Target JDK must be at least 8")
     evidence = evidence or collect_evidence(root, mode_policy(mode), settings)
@@ -131,7 +139,7 @@ def _resolve_intent_once(
         planner = LangGraphDestinationPlanner(settings, catalog)
     choices = planner.resolve(request)
     current_boot = evidence.snapshot.spring_boot_version
-    selected_boot = choices.spring_boot_version
+    selected_boot = current_boot if followup else choices.spring_boot_version
     if selected_boot and not current_boot:
         raise ValueError("Cannot add Spring Boot to a non-Spring project")
     if selected_boot and not compatibility.supports(selected_boot, target_java):
@@ -196,7 +204,7 @@ def _resolve_intent_once(
     java_recipe = f"org.openrewrite.java.migrate.UpgradeBuildToJava{target_java}"
     java_steps: list[TransformationSpec] = []
     prerequisites: list[ModernizationObjective] = []
-    if mode is ModernizationMode.FULL:
+    if mode is ModernizationMode.FULL and not followup:
         from refinery_ai.modernization.prerequisites import java_prerequisites, project_coordinates
         from refinery_ai.recipes.locking import lock_recipe
 
@@ -225,7 +233,9 @@ def _resolve_intent_once(
             objectives.extend(prerequisites)
         except (ValueError, OSError) as error:
             blocked.append(str(error))
-    elif any(java_major(v.get("java")) != target_java for v in evidence.module_versions.values()):
+    elif not followup and any(
+        java_major(v.get("java")) != target_java for v in evidence.module_versions.values()
+    ):
         try:
             java_steps.append(transformation(java_recipe))
         except ValueError as error:
@@ -262,7 +272,7 @@ def _resolve_intent_once(
         targets.append(target)
         steps = []
         documentation_step = None
-        if mode is ModernizationMode.FULL:
+        if mode is ModernizationMode.FULL and not followup:
             from refinery_ai.modernization.documentation import plan_documentation_upgrade
 
             try:
@@ -362,8 +372,21 @@ def _resolve_intent_once(
             )
         )
         if objective.completion.kind == "finding":
+            from refinery_ai.modernization.source_rules import source_objective_supported
+
             supported = (
                 supported
+                and source_objective_supported(
+                    objective.model_copy(
+                        update={
+                            "transformations": [
+                                step.model_copy(update={"effects": ["source"]})
+                                for step in objective.transformations
+                            ]
+                        }
+                    ),
+                    target_java,
+                )
                 and any(
                     a.analyzer == objective.completion.analyzer and a.status == "completed"
                     for a in evidence.analysis
@@ -424,6 +447,7 @@ def _resolve_intent_once(
             selected_managed = versions.managed_versions(
                 "org.springframework.boot", "spring-boot-dependencies", selected_boot
             )
+        family_fixes = {}
         for index, (purl, vulnerabilities) in enumerate(sorted(evidence.vulnerabilities.items())):
             active = [v for v in vulnerabilities if not v.get("withdrawn")]
             if not active:
@@ -445,7 +469,143 @@ def _resolve_intent_once(
             reason = "No verified direct dependency owner and supported fix"
             dependencies: list[str] = []
             verified_owner_fix = False
-            if dependency and dependency.get("direct"):
+            family = (
+                boot_family_property(str(dependency["group"]))
+                if dependency and current_boot
+                else None
+            )
+            relocation = bool(
+                dependency
+                and (dependency["group"], dependency["artifact"])
+                == ("mysql", "mysql-connector-java")
+            )
+            if (
+                dependency
+                and mode is ModernizationMode.FULL
+                and evidence.snapshot.build_system.value == "maven"
+            ):
+                try:
+                    if relocation and dependency.get("direct"):
+                        owner = evidence.owners.get("mysql:mysql-connector-java", {})
+                        if (
+                            owner.get("kind") == "ambiguous"
+                            or "com.mysql:mysql-connector-j" in evidence.owners
+                        ):
+                            raise ValueError(
+                                "MySQL relocation has conflicting coordinate ownership"
+                            )
+                        candidates = [
+                            c
+                            for c in remediation_candidates(
+                                "com.mysql",
+                                "mysql-connector-j",
+                                dependency["version"],
+                                versions,
+                                scanner,
+                            )
+                            if c.version.split(".")[0] == dependency["version"].split(".")[0]
+                        ]
+                        if candidates:
+                            candidate = candidates[0]
+                            security_target = TargetSelection(
+                                component="dependency",
+                                group="com.mysql",
+                                artifact="mysql-connector-j",
+                                version=candidate.version,
+                                evidence_ids=[reference_id],
+                                rationale=rationale,
+                            )
+                            steps = [
+                                transformation(
+                                    "refinery.RelocateMySql",
+                                    "security",
+                                    {"newVersion": candidate.version},
+                                )
+                            ]
+                            references.append(
+                                EvidenceReference(
+                                    id=f"{reference_id}-version",
+                                    source=candidate.source,
+                                    detail=(
+                                        f"Relocated coordinate {candidate.version}; OSV clean; "
+                                        f"retrieved {candidate.retrieved_at}"
+                                    ),
+                                )
+                            )
+                            reason = (
+                                "Relocate direct and managed coordinates to the verified "
+                                "exact MySQL version; confirm fresh graph and tests"
+                            )
+                    elif family and current_boot and selected_boot == current_boot:
+                        if family not in family_fixes:
+                            family_fixes[family] = boot_family_remediation(
+                                dependency,
+                                evidence.inventory,
+                                evidence.owners,
+                                current_boot,
+                                versions,
+                                scanner,
+                            )
+                        fix = family_fixes[family]
+                        if fix:
+                            prop, candidate, resolved = fix
+                            fixed_version = resolved[(dependency["group"], dependency["artifact"])]
+                            security_target = TargetSelection(
+                                component="dependency",
+                                group=dependency["group"],
+                                artifact=dependency["artifact"],
+                                version=fixed_version,
+                                evidence_ids=[reference_id, f"{reference_id}-family"],
+                                rationale=rationale,
+                            )
+                            steps = [
+                                transformation(
+                                    "refinery.UpgradeBootFamily",
+                                    "security",
+                                    {"property": prop, "newVersion": candidate.version},
+                                )
+                            ]
+                            references.append(
+                                EvidenceReference(
+                                    id=f"{reference_id}-family",
+                                    source=candidate.source,
+                                    detail=json.dumps(
+                                        {
+                                            "kind": "boot-family-resolution",
+                                            "property": prop,
+                                            "property_version": candidate.version,
+                                            "boot_version": current_boot,
+                                            "members": {
+                                                f"{d['group']}:{d['artifact']}": resolved[
+                                                    (d["group"], d["artifact"])
+                                                ]
+                                                for d in evidence.inventory
+                                                if boot_family_property(str(d["group"])) == prop
+                                            },
+                                            "retrieved_at": candidate.retrieved_at,
+                                        },
+                                        sort_keys=True,
+                                    ),
+                                )
+                            )
+                            reason = (
+                                "Verified coherent Boot-managed family; "
+                                "confirm fresh resolved graph and tests"
+                            )
+                        else:
+                            reason = (
+                                "Boot family owner, compatible candidate, or complete family "
+                                "OSV verification unavailable; explicit/conflicting "
+                                "overrides require review"
+                            )
+                except (ValueError, OSError, RuntimeError) as error:
+                    reason = str(error)
+            if (
+                dependency
+                and dependency.get("direct")
+                and not steps
+                and not (mode is ModernizationMode.FULL and (family or relocation))
+            ):
                 declaration = declared.get((dependency["group"], dependency["artifact"]))
                 # Versionless/BOM-managed and property references require owner resolution;
                 # leave them visible instead of breaking dependency management with an override.
@@ -536,6 +696,7 @@ def _resolve_intent_once(
                 dependency
                 and not steps
                 and not verified_owner_fix
+                and not (mode is ModernizationMode.FULL and (family or relocation))
                 and evidence.snapshot.build_system.value == "maven"
             ):
                 try:
@@ -630,6 +791,9 @@ def _resolve_intent_once(
                 or purl in secured
                 or any(t.group == key[0] and t.artifact == key[1] for t in targets)
                 or key[0] == "org.springframework.boot"
+                or (
+                    mode is ModernizationMode.FULL and current_boot and boot_family_property(key[0])
+                )
                 or not (
                     owner.get("version") == dependency["version"]
                     or (declaration and declaration.version == dependency["version"])
@@ -727,10 +891,13 @@ def resolve_intent(
     refresh_recipe_catalog: bool = False,
     goal: str | None = None,
     plan_id: str | None = None,
+    followup: bool = False,
 ) -> ModernizationIntentPlan:
     """Bound model validation retries; persist a blocked destination if both fail."""
     root = repository.expanduser().resolve()
     mode = ModernizationMode(mode)
+    if followup and mode is not ModernizationMode.FULL:
+        raise ValueError("Follow-up remediation requires full mode")
     if target_java < 8:
         raise ValueError("Target JDK must be at least 8")
     evidence = evidence or collect_evidence(root, mode_policy(mode), settings)
@@ -753,6 +920,7 @@ def resolve_intent(
                 goal=goal,
                 validation_feedback=failure,
                 plan_id=plan_id,
+                followup=followup,
             )
         except ValueError as error:
             failure = str(error)

@@ -94,6 +94,7 @@ class VersionCandidateProvider:
         *,
         depth: int = 0,
         include_direct: bool = False,
+        property_overrides: dict[str, str] | None = None,
     ) -> dict[tuple[str, str], str]:
         """Resolve concrete managed versions, including bounded imported BOMs."""
         from refinery_ai.modernization.owners import pom_owners
@@ -115,6 +116,21 @@ class VersionCandidateProvider:
                 content = self.fetch(url)
                 if len(content) > 2_000_000:
                     raise ValueError("POM exceeds size limit")
+                if property_overrides:
+                    pom = ET.fromstring(content)
+                    for node in pom.iter():
+                        node.tag = node.tag.rsplit("}", 1)[-1]
+                    properties = pom.find("properties")
+                    if properties is None or any(
+                        properties.find(k) is None for k in property_overrides
+                    ):
+                        return {}
+                    for property_name, value in property_overrides.items():
+                        exact_version(value)
+                        property_node = properties.find(property_name)
+                        assert property_node is not None
+                        property_node.text = value
+                    content = ET.tostring(pom, encoding="unicode")
                 owners = pom_owners(content)
             except (OSError, ValueError, ET.ParseError):
                 continue
