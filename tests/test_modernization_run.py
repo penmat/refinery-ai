@@ -321,3 +321,40 @@ def test_failed_resumed_child_reports_advisory_scan_outage(tmp_path):
     assert result.status == "needs_review"
     assert result.objectives[-1]["status"] == "advisory"
     assert any("Unverified" in item and "CVE-original" in item for item in result.limitations)
+
+
+def test_failed_child_reason_and_compiler_error_reach_parent_monitor(tmp_path):
+    from refinery_ai.models import MigrationRun, RunStatus, StepResult, VerificationResult
+    from refinery_ai.monitor.journals import JournalCatalog
+
+    plan = intent(tmp_path)
+    IntentPlanStore(tmp_path).save(plan)
+
+    def migrate(child):
+        return MigrationRun(
+            run_id="c" * 32,
+            plan_id=child,
+            status=RunStatus.FAILED,
+            steps=[
+                StepResult(
+                    step_id="java-framework",
+                    status=RunStatus.FAILED,
+                    message="Post-migration build failed",
+                    verification=VerificationResult(
+                        command=["mvn", "test"],
+                        exit_code=1,
+                        duration_seconds=1,
+                        stdout="[ERROR] package javax.validation does not exist\n",
+                    ),
+                )
+            ],
+        )
+
+    result = ModernizationRunner(
+        tmp_path, Settings(), collect=lambda: evidence(tmp_path, java="17"), migrate=migrate
+    ).run(plan.plan_id, apply=True)
+    assert "java-framework" in result.message
+    assert "Post-migration build failed" in result.message
+    assert "package javax.validation does not exist" in result.message
+    events = JournalCatalog(tmp_path, Settings().state_directory).snapshot(plan.plan_id).events
+    assert events[-1].failure_reason == result.message

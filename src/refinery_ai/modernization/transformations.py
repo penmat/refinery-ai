@@ -123,6 +123,21 @@ def recipe_entries(
         else "org.openrewrite.maven.UpgradeDependencyVersion"
     )
     entries = [{pin: {k: v for k, v in options.items() if k != "migrateJakarta"}}]
+    if str(options["newVersion"]).startswith("2."):
+        # Scan attributed validation usage before changing the parent removes its
+        # old transitive API. The starter follows the exact destination release.
+        entries.insert(
+            0,
+            {
+                "org.openrewrite.maven.AddDependency": {
+                    "groupId": "org.springframework.boot",
+                    "artifactId": "spring-boot-starter-validation",
+                    "version": options["newVersion"],
+                    "onlyIfUsing": "javax.validation..*",
+                    "acceptTransitive": False,
+                }
+            },
+        )
     if options["migrateJakarta"]:
         for package in (
             "persistence",

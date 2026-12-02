@@ -192,7 +192,9 @@ export function nodeStatus(state: State, phase: string): string | null {
   if (!event) return "not visited";
   if (event.lifecycle === "started") return "unconfirmed";
   if (event.lifecycle === "completed")
-    return event.outcome?.includes("failed") ? "needs attention" : "completed";
+    return event.outcome === "needs_review" || event.outcome?.includes("failed")
+      ? "needs attention"
+      : "completed";
   return event.lifecycle;
 }
 export function summarize(
