@@ -14,9 +14,9 @@ from refinery_ai.models import MigrationRun, RunStatus, StepResult
 
 
 def label(state: MigrationExecutionState) -> str:
-    from refinery_ai.migrations.runner import migration_display_name
+    from refinery_ai.migrations.labels import migration_display_name
 
-    return migration_display_name(state.plan.steps[state.index - 1].recipe)
+    return migration_display_name(state.plan.steps[state.index - 1])
 
 
 def prepare_step(ctx: MigrationExecutionContext, state: MigrationExecutionState) -> None:

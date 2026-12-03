@@ -243,7 +243,7 @@ def build_profile_graph(
                     update = operation(state)
                 report = update.get("report")
                 migrations = (
-                    describe_migrations(item.recipe for item in report.plan.recommendations)
+                    describe_migrations(report.plan.recommendations)
                     if name == "plan"
                     and isinstance(report, RunReport)
                     and isinstance(report.plan, RecipePlan)
