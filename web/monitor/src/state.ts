@@ -201,7 +201,9 @@ export function eventOutcome(event: MonitorEvent): string {
   if (event.lifecycle === "failed") return "failed";
   if (event.outcome === "needs_review") {
     return event.failure_reason ===
-      "Executable objectives verified; remaining findings require review"
+      "Executable objectives verified; remaining findings require review" ||
+      event.failure_reason ===
+        "Required objectives and final build/tests verified; optional work deferred to findings"
       ? "completed_with_findings"
       : "review_required";
   }

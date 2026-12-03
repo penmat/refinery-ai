@@ -308,3 +308,34 @@ it("distinguishes verified completion with findings from blocked review and exec
     ),
   ).toBe("failed");
 });
+
+it("reports verified best-effort completion as findings but never masks failed tests", () => {
+  const event = {
+    schema_version: 1 as const,
+    run_id: "run",
+    event_id: "end",
+    execution_id: "end",
+    sequence: 1,
+    timestamp: "2026-12-03T00:00:00Z",
+    phase: "run",
+    lifecycle: "completed" as const,
+    generation: 0,
+    outcome: "needs_review",
+    failure_reason:
+      "Required objectives and final build/tests verified; optional work deferred to findings",
+  };
+  expect(summarize(applyEvents(emptyState(), [event])).status).toBe(
+    "completed_with_findings",
+  );
+  expect(
+    summarize(
+      applyEvents(emptyState(), [
+        { ...event, failure_reason: "Final build/tests did not pass" },
+      ]),
+    ).status,
+  ).toBe("review_required");
+  expect(
+    summarize(applyEvents(emptyState(), [{ ...event, lifecycle: "failed" }]))
+      .status,
+  ).toBe("failed");
+});

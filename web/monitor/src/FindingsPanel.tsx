@@ -7,10 +7,12 @@ export function FindingsPanel({
   runId,
   generation,
   onClose,
+  onOpenRun,
 }: {
   runId: string;
   generation: number;
   onClose: () => void;
+  onOpenRun?: (runId: string) => void;
 }) {
   const [report, setReport] = useState<FindingsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -121,22 +123,74 @@ export function FindingsPanel({
                 </ul>
               </>
             )}
-            {!!objectives.length && (
-              <>
-                <h4>Objectives requiring review</h4>
-                <ul className="findings-list">
-                  {objectives.map((objective, index) => (
-                    <li key={objective.id || index}>
-                      <strong>{objective.id}</strong>
-                      <span className="finding-meta">
-                        {label(objective.status ?? "unknown")}
-                      </span>
-                      <p>{objective.reason}</p>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
+            {[
+              {
+                heading: "Deferred optional work",
+                items: objectives.filter((o) => o.status === "deferred"),
+              },
+              {
+                heading: "Objectives requiring review",
+                items: objectives.filter((o) => o.status !== "deferred"),
+              },
+            ]
+              .filter((group) => group.items.length)
+              .map((group) => (
+                <section key={group.heading}>
+                  <h4>
+                    {group.heading}
+                    {group.heading === "Deferred optional work"
+                      ? ` (${group.items.length})`
+                      : ""}
+                  </h4>
+                  {group.heading === "Deferred optional work" && (
+                    <p>
+                      These items were set aside so independent migrations could
+                      continue. They have not been marked complete.
+                    </p>
+                  )}
+                  <ul className="findings-list">
+                    {group.items.map((objective, index) => (
+                      <li key={objective.id || index}>
+                        <strong>{objective.title || objective.id}</strong>
+                        <span className="finding-meta">
+                          {label(objective.status ?? "unknown")}
+                        </span>
+                        <p>{objective.reason}</p>
+                        {(objective.target || objective.observed) && (
+                          <dl>
+                            {objective.target && (
+                              <>
+                                <dt>Planned target</dt>
+                                <dd>{objective.target}</dd>
+                              </>
+                            )}
+                            {objective.observed && (
+                              <>
+                                <dt>Observed</dt>
+                                <dd>{objective.observed}</dd>
+                              </>
+                            )}
+                          </dl>
+                        )}
+                        {objective.next_action && (
+                          <p>
+                            <strong>Next action: </strong>
+                            {objective.next_action}
+                          </p>
+                        )}
+                        {objective.previous_run_id && onOpenRun && (
+                          <button
+                            className="findings-retry"
+                            onClick={() => onOpenRun(objective.previous_run_id)}
+                          >
+                            View previous migration attempt
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
           </>
         )}
       </div>

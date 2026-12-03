@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  fireEvent,
+} from "@testing-library/react";
 import { FindingsPanel } from "./FindingsPanel";
 
 afterEach(() => {
@@ -118,4 +124,53 @@ it("ignores a delayed report from a previous selection", async () => {
     expect(screen.queryByText("Validate this input")).toBeNull(),
   );
   expect(screen.getByText("Latest scan gap")).toBeTruthy();
+});
+
+it("separates deferred optional work and provides evidence and an attempt link", async () => {
+  const opened: string[] = [];
+  vi.stubGlobal("fetch", async () => ({
+    ok: true,
+    json: async () => ({
+      ...report,
+      objectives: [
+        {
+          id: "mysql",
+          status: "deferred",
+          title: "MySQL driver",
+          target: "com.mysql:mysql-connector-j 8.2.0",
+          observed: "9.7.0",
+          reason: "Optional; no remaining migration depends on it.",
+          next_action:
+            "Compare the planned target with the current dependency evidence.",
+          previous_run_id: "b".repeat(32),
+        },
+      ],
+    }),
+  }));
+  render(
+    <FindingsPanel
+      runId={report.run_id}
+      generation={0}
+      onClose={() => {}}
+      onOpenRun={(id) => opened.push(id)}
+    />,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Deferred optional work (1)" }),
+  ).toBeTruthy();
+  expect(screen.getByText("MySQL driver")).toBeTruthy();
+  expect(screen.getByText("com.mysql:mysql-connector-j 8.2.0")).toBeTruthy();
+  expect(screen.getByText("9.7.0")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Compare the planned target with the current dependency evidence.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.queryByRole("heading", { name: "Objectives requiring review" }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "View previous migration attempt" }),
+  );
+  expect(opened).toEqual(["b".repeat(32)]);
 });

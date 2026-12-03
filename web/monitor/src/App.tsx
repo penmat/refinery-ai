@@ -417,6 +417,7 @@ export default function App() {
                     key={`${findingsSelection.runId}:${findingsSelection.generation}`}
                     runId={findingsSelection.runId}
                     generation={findingsSelection.generation}
+                    onOpenRun={setSelectedRun}
                     onClose={() => {
                       setFindingsSelection(null);
                       findingsTrigger.current?.focus();
