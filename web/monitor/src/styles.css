@@ -1352,3 +1352,40 @@ dd {
   color: #a1392b;
   background: #f8dcd6;
 }
+
+.workflow-node.has-coverage {
+  height: 240px;
+}
+.initial-test-coverage {
+  margin-top: 16px;
+  border-top: 1px solid #dde4d7;
+  padding-top: 12px;
+  color: #40583a;
+  font-size: 12px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.initial-test-coverage > small {
+  display: block;
+  margin-bottom: 5px;
+  color: #61705c;
+  font-size: 10px;
+}
+.initial-test-coverage p {
+  margin: 6px 0 0;
+  color: #61705c;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.initial-test-coverage.compact {
+  margin-top: 12px;
+  padding-top: 8px;
+  font-size: 11px;
+}
+.initial-test-coverage.compact p {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 10px;
+}

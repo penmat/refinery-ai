@@ -1,6 +1,10 @@
 import { useCallback, useMemo, useState } from "react";
 import { NodeHistory } from "./NodeHistory";
 import {
+  InitialTestCoverage,
+  selectInitialCoverage,
+} from "./InitialTestCoverage";
+import {
   nodeExecutionHistory,
   type DisplayHistoryEntry,
 } from "./executionHistory";
@@ -31,6 +35,7 @@ import {
   type State,
   type Topology,
   type Run,
+  type CoverageResult,
 } from "./state";
 import "@xyflow/react/dist/style.css";
 function WorkflowNode({ data }: NodeProps) {
@@ -45,7 +50,7 @@ function WorkflowNode({ data }: NodeProps) {
           : AlertCircle;
   return (
     <div
-      className={`workflow-node ${data.showHistory ? "has-history" : ""} ${status ? `status-${status.replaceAll(" ", "-")}` : ""} ${data.selected ? "is-selected" : ""}`}
+      className={`workflow-node ${data.showHistory ? "has-history" : ""} ${data.coverage ? "has-coverage" : ""} ${status ? `status-${status.replaceAll(" ", "-")}` : ""} ${data.selected ? "is-selected" : ""}`}
     >
       <Handle type="target" position={Position.Top} />
       <div
@@ -103,6 +108,12 @@ function WorkflowNode({ data }: NodeProps) {
           entries={data.history as DisplayHistoryEntry[]}
         />
       ) : null}
+      {data.coverage ? (
+        <InitialTestCoverage
+          coverage={data.coverage as CoverageResult}
+          compact
+        />
+      ) : null}
       <Handle type="source" position={Position.Bottom} />
     </div>
   );
@@ -157,7 +168,7 @@ export function WorkflowGraph({
     topology.nodes.forEach((n) =>
       graph.setNode(n.id, {
         width: 260,
-        height: showsHistory(n.id) ? 360 : 120,
+        height: showsHistory(n.id) ? 360 : n.id === "analyze" ? 240 : 120,
       }),
     );
     topology.edges.forEach((e) => graph.setEdge(e.source, e.target));
@@ -167,7 +178,10 @@ export function WorkflowGraph({
         const p = graph.node(n.id);
         return [
           n.id,
-          { x: p.x - 130, y: p.y - (showsHistory(n.id) ? 180 : 60) },
+          {
+            x: p.x - 130,
+            y: p.y - (showsHistory(n.id) ? 180 : n.id === "analyze" ? 120 : 60),
+          },
         ];
       }),
     );
@@ -179,6 +193,10 @@ export function WorkflowGraph({
     // Controlled nodes must retain measured sizes across event/status updates.
     measured: measurements[n.id],
     data: {
+      coverage:
+        n.id === "analyze"
+          ? selectInitialCoverage(state, migrationRuns)
+          : undefined,
       runId: state.runId,
       showHistory: showsHistory(n.id),
       history: nodeExecutionHistory(state, n.id, migrationRuns),

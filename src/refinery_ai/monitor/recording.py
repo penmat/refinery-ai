@@ -160,7 +160,16 @@ class ProfileReporter:
     ) -> MonitorEvent:
         if phase == "migrate" and migrations is None:
             migrations = self.planned_migrations
+        from refinery_ai.test_coverage import InitialTestCoverage
+
         event = MonitorEvent(
+            initial_test_coverage=(
+                InitialTestCoverage(
+                    status="pending", reason="Awaiting the first baseline test run."
+                )
+                if self.sequence == 0 and phase == "analyze" and lifecycle == "started"
+                else None
+            ),
             migrations=migrations,
             run_id=self.run_id,
             sequence=self.sequence + 1,

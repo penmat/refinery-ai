@@ -1,4 +1,8 @@
 import { ProgressSummary } from "./ProgressSummary";
+import {
+  InitialTestCoverage,
+  selectInitialCoverage,
+} from "./InitialTestCoverage";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -515,7 +519,12 @@ export default function App() {
                         </p>
                       )}
                       {selectedNode === "analyze" ? (
-                        <AnalysisDetails visit={visits[0]} />
+                        <>
+                          <AnalysisDetails visit={visits[0]} />
+                          <InitialTestCoverage
+                            coverage={selectInitialCoverage(state, children)}
+                          />
+                        </>
                       ) : selectedNode === "migrate" ? (
                         <MigrationDetails
                           child={currentChild}

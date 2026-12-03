@@ -6,12 +6,14 @@ from pathlib import Path
 from uuid import uuid4
 
 from refinery_ai.jdks import baseline_java_candidates, project_runtime_java, recipe_target_java
+from refinery_ai.migrations.events import read_migration_events
 from refinery_ai.migrations.execution_context import MigrationExecutionContext
 from refinery_ai.migrations.execution_state import (
     BaselineReceipt,
     MigrationExecutionState,
     RunManifest,
 )
+from refinery_ai.migrations.run_store import safe_owned_path
 from refinery_ai.migrations.worktrees import GitWorktreeManager
 from refinery_ai.models import VerificationResult
 from refinery_ai.monitor.recording import current_invocation
@@ -101,6 +103,11 @@ def _build(
         try:
             coverage_store = InitialCoverageStore(ctx.store.state_root, scope)
             claimed = coverage_store.claim()
+            if claimed:
+                previous = _previous_coverage(ctx.store.state_root, scope)
+                if previous is not None:
+                    coverage_store.save(previous)
+                    claimed = False
             coverage = (
                 InitialTestCoverage(status="pending", reason="Collecting initial test coverage.")
                 if claimed
@@ -163,6 +170,28 @@ def _build(
                     initial_test_coverage=coverage,
                 )
         raise
+
+
+def _previous_coverage(state_root: Path, scope: str) -> InitialTestCoverage | None:
+    """Do not instrument later tests when resuming runs created before this feature."""
+    directory = safe_owned_path(state_root, "migration-events")
+    baseline_events = [
+        event
+        for path in directory.glob("*.jsonl")
+        for event in read_migration_events(
+            safe_owned_path(state_root, f"migration-events/{path.name}")
+        )
+        if event.phase == "baseline_build" and (event.parent_run_id or event.run_id) == scope
+    ]
+    baseline_events.sort(key=lambda event: event.timestamp)
+    for event in baseline_events:
+        if event.initial_test_coverage and event.initial_test_coverage.status != "pending":
+            return event.initial_test_coverage
+    if baseline_events:
+        return unavailable(
+            "The initial baseline has already run without a recorded coverage result."
+        )
+    return None
 
 
 def verify_baseline(ctx: MigrationExecutionContext, state: MigrationExecutionState) -> None:

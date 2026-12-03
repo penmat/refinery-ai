@@ -37,6 +37,21 @@ def test_topology_extraction_does_not_run_migration(tmp_path: Path) -> None:
     )
 
 
+def test_new_parent_announces_pending_initial_coverage_without_retrofitting_history(tmp_path):
+    from refinery_ai.monitor.recording import ProfileReporter
+
+    reporter = ProfileReporter(tmp_path, "a" * 32, "profile")
+    started = reporter.emit("analyze", "started", "first")
+    reporter.emit("analyze", "completed", "first")
+    reporter.close()
+    assert started.initial_test_coverage.status == "pending"
+    resumed = ProfileReporter(tmp_path, "a" * 32, "profile")
+    try:
+        assert resumed.emit("analyze", "started", "later").initial_test_coverage is None
+    finally:
+        resumed.close()
+
+
 def test_profile_resume_preserves_identity_and_records_visits(tmp_path: Path) -> None:
     calls = 0
 

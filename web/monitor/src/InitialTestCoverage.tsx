@@ -1,0 +1,67 @@
+import type { CoverageResult, Run, State } from "./state";
+
+export function selectInitialCoverage(
+  state: State,
+  runs: Run[],
+): CoverageResult {
+  const readings = runs
+    .filter(
+      (run) =>
+        run.parent_run_id === state.runId ||
+        state.events.some((e) => e.child_run_id === run.run_id),
+    )
+    .sort(
+      (a, b) =>
+        (a.first_seen ?? "").localeCompare(b.first_seen ?? "") ||
+        a.run_id.localeCompare(b.run_id),
+    )
+    .flatMap((run) =>
+      run.initial_test_coverage ? [run.initial_test_coverage] : [],
+    );
+  const reading =
+    readings.find((item) => item.status !== "pending") ??
+    readings[0] ??
+    state.events.find((e) => e.initial_test_coverage)?.initial_test_coverage;
+  const ended = state.events.some(
+    (e) =>
+      (["run", "finish_run"].includes(e.phase) &&
+        ["completed", "failed", "cancelled"].includes(e.lifecycle)) ||
+      ["failed", "cancelled"].includes(e.lifecycle),
+  );
+  if (reading && (reading.status !== "pending" || !ended)) return reading;
+  return {
+    status: "unavailable",
+    line_percent: null,
+    branch_percent: null,
+    reason: "No initial test coverage was recorded for this run.",
+  };
+}
+
+export function InitialTestCoverage({
+  coverage,
+  compact = false,
+}: {
+  coverage: CoverageResult;
+  compact?: boolean;
+}) {
+  const value = (percent: number | null) => {
+    if (coverage.status === "pending") return "Not yet collected";
+    return coverage.status === "available" &&
+      percent !== null &&
+      Number.isFinite(percent)
+      ? `${Math.round(percent)}%`
+      : "Unavailable";
+  };
+  return (
+    <div
+      className={`initial-test-coverage${compact ? " compact" : ""}`}
+      aria-label="Initial test coverage"
+      aria-live="polite"
+    >
+      <small>Initial test coverage</small>
+      <div>Line coverage: {value(coverage.line_percent)}</div>
+      <div>Branch coverage: {value(coverage.branch_percent)}</div>
+      {coverage.reason && <p title={coverage.reason}>{coverage.reason}</p>}
+    </div>
+  );
+}

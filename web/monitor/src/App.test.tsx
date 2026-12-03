@@ -174,6 +174,12 @@ it.each(["profile", "modernization"] as const)(
       parent_run_id: root.run_id,
       parent_execution_id: "old",
       migration_name: "Old recipe",
+      initial_test_coverage: {
+        status: "available" as const,
+        line_percent: 62,
+        branch_percent: 38,
+        reason: "",
+      },
     };
     const child = {
       ...old,
@@ -249,6 +255,8 @@ it.each(["profile", "modernization"] as const)(
     expect(within(details).getByText("2.7.18")).toBeTruthy();
     expect(screen.getByRole("row", { name: "JDK 11 11" })).toBeTruthy();
     expect(screen.getByText("Spring MVC")).toBeTruthy();
+    expect(screen.getByText("Line coverage: 62%")).toBeTruthy();
+    expect(screen.getByText("Branch coverage: 38%")).toBeTruthy();
     fireEvent.click(
       screen.getAllByRole("button", { name: /migrate.*completed/ })[0],
     );

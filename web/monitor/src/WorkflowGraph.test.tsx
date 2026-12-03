@@ -154,6 +154,75 @@ it("shows current analysis activity and clears it on completion", () => {
   expect(screen.queryByText("Starting SonarQube")).toBeNull();
 });
 
+it("shows initial coverage on Analyze while preserving it through later visits", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const state = applyEvents(emptyState(), [
+    {
+      schema_version: 1,
+      run_id: "parent",
+      event_id: "analysis",
+      execution_id: "analysis",
+      sequence: 1,
+      timestamp: "2026-12-02T00:00:00Z",
+      phase: "analyze",
+      lifecycle: "completed",
+      generation: 0,
+    },
+  ]);
+  const child: Run = {
+    run_id: "child",
+    kind: "migration",
+    profile: null,
+    parent_run_id: "parent",
+    parent_execution_id: "migration",
+    status: "completed",
+    first_seen: null,
+    last_seen: null,
+    event_count: 1,
+    diagnostics: [],
+    initial_test_coverage: {
+      status: "available",
+      line_percent: 62,
+      branch_percent: 38,
+      reason: "",
+    },
+  };
+  const props = {
+    topology: {
+      kind: "modernization" as const,
+      version: "1",
+      historical: true,
+      nodes: [{ id: "analyze", label: "Analyze" }],
+      edges: [],
+    },
+    selected: null,
+    onSelect: () => {},
+    childrenByNode: {},
+    migrationRuns: [child],
+  };
+  const view = render(<WorkflowGraph {...props} state={state} />);
+  expect(screen.getByText("Line coverage: 62%")).toBeTruthy();
+  expect(screen.getByText("Branch coverage: 38%")).toBeTruthy();
+  const next = applyEvents(state, [
+    {
+      ...state.events[0],
+      event_id: "later",
+      execution_id: "later",
+      sequence: 2,
+      lifecycle: "started",
+    },
+  ]);
+  view.rerender(<WorkflowGraph {...props} state={next} />);
+  expect(screen.getByText("Line coverage: 62%")).toBeTruthy();
+});
+
 it.each([0, 260])(
   "keeps measured graph nodes visible after live updates (initial width %i)",
   async (initialWidth) => {

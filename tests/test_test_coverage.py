@@ -273,3 +273,27 @@ def test_coverage_record_write_failure_does_not_fail_green_tests(tmp_path, monke
         assert _build(ctx, value, tmp_path, ["mvn", "clean", "test"], 8).green
     finally:
         ctx.reporter.close()
+
+
+def test_historical_parent_baseline_is_not_instrumented_retroactively(tmp_path):
+    from refinery_ai.migrations.baseline import _build
+    from refinery_ai.models import VerificationResult
+    from refinery_ai.monitor.journals import JournalCatalog
+
+    commands = []
+
+    def verifier(repository, command, **kwargs):
+        commands.append(command)
+        return VerificationResult(command=command, exit_code=0, duration_seconds=0)
+
+    old, old_state = coverage_context(tmp_path, verifier)
+    old.reporter.emit("baseline_build", "completed", old_state, "before-feature")
+    old.reporter.close()
+    ctx, value = coverage_context(tmp_path, verifier, run_id="c" * 32)
+    try:
+        assert _build(ctx, value, tmp_path, ["mvn", "clean", "test"], 17).green
+    finally:
+        ctx.reporter.close()
+    assert commands == [["mvn", "clean", "test"]]
+    saved = JournalCatalog(tmp_path, Path(".refinery")).snapshot("c" * 32)
+    assert saved.run.initial_test_coverage.status == "unavailable"

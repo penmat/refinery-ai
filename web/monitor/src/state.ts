@@ -1,3 +1,10 @@
+export interface CoverageResult {
+  status: "pending" | "available" | "unavailable";
+  line_percent: number | null;
+  branch_percent: number | null;
+  reason: string;
+}
+
 export interface AssessmentScore {
   assessment_id: string;
   created_at: string;
@@ -44,6 +51,7 @@ export interface MonitorEvent {
   outcome?: string | null;
   failure_reason?: string | null;
   analysis?: AnalysisSummary | null;
+  initial_test_coverage?: CoverageResult | null;
   child_run_id?: string | null;
   estimated_cost_usd?: number | null;
   input_tokens?: number | null;
@@ -91,6 +99,7 @@ export interface ExecutionHistoryEntry {
     | "completed";
 }
 export interface Run {
+  initial_test_coverage?: CoverageResult | null;
   run_id: string;
   kind: "profile" | "migration" | "modernization";
   profile: string | null;
