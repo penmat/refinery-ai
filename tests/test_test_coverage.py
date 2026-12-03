@@ -1,0 +1,144 @@
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+from refinery_ai.models import BuildSystem, DiscoverySnapshot, Module
+
+
+def snapshot(root: Path, *modules: str, system=BuildSystem.MAVEN) -> DiscoverySnapshot:
+    return DiscoverySnapshot(
+        repository=root,
+        build_system=system,
+        build_files=[Path(m) / "pom.xml" for m in modules],
+        modules=[Module(name=m, path=Path(m), java_files=1) for m in modules],
+    )
+
+
+def report(root: Path, module=".", *, lines=(38, 62), branches=(62, 38)) -> Path:
+    path = root / module / "target/site/jacoco/jacoco.xml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        '<report name="fixture"><package name="sample">'
+        '<counter type="LINE" missed="999" covered="999"/></package>'
+        f'<counter type="LINE" missed="{lines[0]}" covered="{lines[1]}"/>'
+        f'<counter type="BRANCH" missed="{branches[0]}" covered="{branches[1]}"/>'
+        "</report>"
+    )
+    return path
+
+
+def test_reads_report_totals_without_counting_nested_counters(tmp_path):
+    from refinery_ai.test_coverage import collect_coverage
+
+    started = time.time_ns()
+    report(tmp_path)
+    result = collect_coverage(snapshot(tmp_path, "."), started)
+    assert result.status == "available"
+    assert result.line_percent == 62
+    assert result.branch_percent == 38
+
+
+def test_weights_modules_and_ignores_aggregate_report(tmp_path):
+    from refinery_ai.test_coverage import collect_coverage
+
+    started = time.time_ns()
+    report(tmp_path, "a", lines=(1, 1), branches=(0, 2))
+    report(tmp_path, "b", lines=(9, 89), branches=(98, 0))
+    report(tmp_path, "aggregate", lines=(0, 900), branches=(0, 900))
+    result = collect_coverage(snapshot(tmp_path, "a", "b"), started)
+    assert result.line_percent == 90
+    assert result.branch_percent == 2
+
+
+def test_zero_coverage_is_distinct_from_no_measurable_branches(tmp_path):
+    from refinery_ai.test_coverage import collect_coverage
+
+    started = time.time_ns()
+    report(tmp_path, lines=(10, 0), branches=(0, 0))
+    result = collect_coverage(snapshot(tmp_path, "."), started)
+    assert result.status == "available"
+    assert result.line_percent == 0
+    assert result.branch_percent is None
+    assert "branch" in result.reason.lower()
+
+
+@pytest.mark.parametrize("invalid", ["missing", "malformed", "stale", "symlink", "negative"])
+def test_unavailable_reports_never_become_zero_or_partial_totals(tmp_path, invalid):
+    from refinery_ai.test_coverage import collect_coverage
+
+    started = time.time_ns()
+    report(tmp_path, "a")
+    path = report(tmp_path, "b")
+    if invalid == "missing":
+        path.unlink()
+    elif invalid == "malformed":
+        path.write_text("<broken")
+    elif invalid == "negative":
+        report(tmp_path, "b", lines=(-1, 100))
+    elif invalid == "stale":
+        os.utime(path, ns=(1, 1))
+    else:
+        path.unlink()
+        path.symlink_to(tmp_path / "a/target/site/jacoco/jacoco.xml")
+    result = collect_coverage(snapshot(tmp_path, "a", "b"), started)
+    assert result.status == "unavailable"
+    assert result.line_percent is None and result.branch_percent is None
+    assert result.reason
+
+
+def test_module_paths_cannot_escape_workspace(tmp_path):
+    from refinery_ai.test_coverage import collect_coverage
+
+    result = collect_coverage(snapshot(tmp_path, "../elsewhere"), 0)
+    assert result.status == "unavailable"
+
+
+def test_maven_instruments_only_selected_invocation_and_preserves_wrapper(tmp_path):
+    from refinery_ai.test_coverage import prepare_coverage
+
+    root = tmp_path / "app"
+    root.mkdir()
+    pom = root / "pom.xml"
+    pom.write_text("<project><properties><argLine>-Xmx512m</argLine></properties></project>")
+    original = ["sh", "./app/mvnw", "-f", "app/pom.xml", "clean", "test"]
+    before = pom.read_bytes()
+    with prepare_coverage(snapshot(tmp_path, "app"), original) as invocation:
+        assert invocation.command[:5] == ["sh", "./app/mvnw", "-f", "app/pom.xml", "clean"]
+        assert invocation.command[5].endswith(":prepare-agent")
+        assert invocation.command[6:] == ["test", "-Djacoco.append=false"]
+        assert invocation.report_command[:4] == ["sh", "./app/mvnw", "-f", "app/pom.xml"]
+        assert invocation.report_command[4].endswith(":report")
+        assert "test" not in invocation.report_command
+    assert original == ["sh", "./app/mvnw", "-f", "app/pom.xml", "clean", "test"]
+    assert pom.read_bytes() == before
+
+
+def test_gradle_configuration_is_temporary_and_forces_fresh_test_execution(tmp_path):
+    from refinery_ai.test_coverage import prepare_coverage
+
+    build = tmp_path / "build.gradle"
+    build.write_text("plugins { id 'java' }\n")
+    original = ["./gradlew", "test"]
+    with prepare_coverage(
+        snapshot(tmp_path, ".", system=BuildSystem.GRADLE), original
+    ) as invocation:
+        assert invocation.command[:2] == original
+        assert "--rerun-tasks" in invocation.command
+        script = Path(invocation.command[invocation.command.index("--init-script") + 1])
+        assert script.is_file()
+        assert invocation.report_command is None
+    assert not script.exists()
+    assert original == ["./gradlew", "test"]
+    assert build.read_text() == "plugins { id 'java' }\n"
+
+
+@pytest.mark.parametrize(
+    "command", [["custom", "test"], ["mvn", "verify"], ["mvn", "test", "-DskipTests"]]
+)
+def test_custom_or_skipped_test_commands_are_explicitly_unsupported(tmp_path, command):
+    from refinery_ai.test_coverage import CoverageUnavailable, prepare_coverage
+
+    with pytest.raises(CoverageUnavailable), prepare_coverage(snapshot(tmp_path, "."), command):
+        pytest.fail("Unsupported command accepted")
