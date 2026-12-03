@@ -1,8 +1,5 @@
 import { ProgressSummary } from "./ProgressSummary";
-import {
-  InitialTestCoverage,
-  selectInitialCoverage,
-} from "./InitialTestCoverage";
+import { selectInitialCoverage } from "./InitialTestCoverage";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -373,7 +370,11 @@ export default function App() {
               )}
               {(current?.kind === "profile" ||
                 current?.kind === "modernization") && (
-                <ProgressSummary key={current.run_id} events={state.events} />
+                <ProgressSummary
+                  key={current.run_id}
+                  events={state.events}
+                  coverage={selectInitialCoverage(state, children)}
+                />
               )}
               <div className="metrics">
                 <Metric
@@ -519,12 +520,7 @@ export default function App() {
                         </p>
                       )}
                       {selectedNode === "analyze" ? (
-                        <>
-                          <AnalysisDetails visit={visits[0]} />
-                          <InitialTestCoverage
-                            coverage={selectInitialCoverage(state, children)}
-                          />
-                        </>
+                        <AnalysisDetails visit={visits[0]} />
                       ) : selectedNode === "migrate" ? (
                         <MigrationDetails
                           child={currentChild}

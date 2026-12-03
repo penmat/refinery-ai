@@ -1,5 +1,6 @@
+import { InitialTestCoverage } from "./InitialTestCoverage";
 import { Scorecard } from "./Scorecard";
-import type { AnalysisSummary, MonitorEvent } from "./state";
+import type { AnalysisSummary, CoverageResult, MonitorEvent } from "./state";
 
 function version(
   analysis: AnalysisSummary | null | undefined,
@@ -31,7 +32,13 @@ function version(
   );
 }
 
-export function ProgressSummary({ events }: { events: MonitorEvent[] }) {
+export function ProgressSummary({
+  events,
+  coverage,
+}: {
+  events: MonitorEvent[];
+  coverage: CoverageResult;
+}) {
   const readings = events.filter(
     (event) => event.phase === "analyze" && event.lifecycle === "completed",
   );
@@ -76,6 +83,7 @@ export function ProgressSummary({ events }: { events: MonitorEvent[] }) {
           )}
         </tbody>
       </table>
+      <InitialTestCoverage coverage={coverage} />
       <Scorecard
         assessments={[]}
         readings={[

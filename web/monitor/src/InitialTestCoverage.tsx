@@ -42,10 +42,8 @@ export function selectInitialCoverage(
 
 export function InitialTestCoverage({
   coverage,
-  compact = false,
 }: {
   coverage: CoverageResult;
-  compact?: boolean;
 }) {
   const value = (percent: number | null) => {
     if (coverage.status === "pending") return "Not yet collected";
@@ -57,13 +55,20 @@ export function InitialTestCoverage({
   };
   return (
     <div
-      className={`initial-test-coverage${compact ? " compact" : ""}`}
+      className="initial-test-coverage"
       aria-label="Initial test coverage"
       aria-live="polite"
     >
-      <small>Initial test coverage</small>
-      <div>Line coverage: {value(coverage.line_percent)}</div>
-      <div>Branch coverage: {value(coverage.branch_percent)}</div>
+      <div className="coverage-title">
+        <h3>Initial test coverage</h3>
+        {coverage.status === "available" && (
+          <small>Measured once before migrations.</small>
+        )}
+      </div>
+      <div className="coverage-readings">
+        <div>Line coverage: {value(coverage.line_percent)}</div>
+        <div>Branch coverage: {value(coverage.branch_percent)}</div>
+      </div>
       {coverage.reason && <p title={coverage.reason}>{coverage.reason}</p>}
     </div>
   );

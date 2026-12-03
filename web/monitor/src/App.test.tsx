@@ -247,11 +247,33 @@ it.each(["profile", "modernization"] as const)(
       ),
     );
     render(<App />);
-    fireEvent.click(
-      await screen.findByRole("button", { name: /analyze.*completed/ }),
-    );
+    const progress = await screen.findByRole("region", {
+      name: "Modernization progress",
+    });
+    const coverage = within(progress).getByLabelText("Initial test coverage");
+    expect(within(coverage).getByText("Line coverage: 62%")).toBeTruthy();
+    expect(within(coverage).getByText("Branch coverage: 38%")).toBeTruthy();
+    const versions = within(progress).getByRole("row", { name: "JDK 11 11" });
+    const score = within(progress).getByRole("heading", {
+      name: "Modernization score",
+    });
+    expect(
+      versions.compareDocumentPosition(coverage) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      coverage.compareDocumentPosition(score) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /analyze.*completed/ }));
     const details = screen.getByText("Project Java").closest("dl")!;
     expect(within(details).getByText("11")).toBeTruthy();
+    expect(
+      within(details.closest("aside")!).queryByLabelText(
+        "Initial test coverage",
+      ),
+    ).toBeNull();
+    expect(screen.getAllByLabelText("Initial test coverage")).toHaveLength(1);
     expect(within(details).getByText("2.7.18")).toBeTruthy();
     expect(screen.getByRole("row", { name: "JDK 11 11" })).toBeTruthy();
     expect(screen.getByText("Spring MVC")).toBeTruthy();

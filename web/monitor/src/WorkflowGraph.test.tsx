@@ -154,7 +154,7 @@ it("shows current analysis activity and clears it on completion", () => {
   expect(screen.queryByText("Starting SonarQube")).toBeNull();
 });
 
-it("shows initial coverage on Analyze while preserving it through later visits", () => {
+it("keeps coverage out of Analyze through later visits", () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -208,8 +208,8 @@ it("shows initial coverage on Analyze while preserving it through later visits",
     migrationRuns: [child],
   };
   const view = render(<WorkflowGraph {...props} state={state} />);
-  expect(screen.getByText("Line coverage: 62%")).toBeTruthy();
-  expect(screen.getByText("Branch coverage: 38%")).toBeTruthy();
+  expect(screen.queryByText("Line coverage: 62%")).toBeNull();
+  expect(screen.queryByText("Branch coverage: 38%")).toBeNull();
   const next = applyEvents(state, [
     {
       ...state.events[0],
@@ -220,7 +220,7 @@ it("shows initial coverage on Analyze while preserving it through later visits",
     },
   ]);
   view.rerender(<WorkflowGraph {...props} state={next} />);
-  expect(screen.getByText("Line coverage: 62%")).toBeTruthy();
+  expect(screen.queryByText("Line coverage: 62%")).toBeNull();
 });
 
 it.each([0, 260])(
