@@ -195,3 +195,167 @@ def test_deferred_work_cannot_hide_missing_fresh_analyzer_evidence(tmp_path):
     )
     assert len(verified) == 1
     assert calls == [["mysql"]]
+
+
+def test_stalled_peers_do_not_repeat_when_batch_members_change(tmp_path):
+    plan, observed, runner, calls, verified = setup(
+        tmp_path,
+        [*[optional(f"stuck{i}") for i in range(12)], *[optional(f"useful{i}") for i in range(3)]],
+    )
+    original = runner.migrate_override
+
+    def migrate(child):
+        result = original(child)
+        for name in calls[-1]:
+            if name.startswith("useful"):
+                next(d for d in observed.inventory if d["artifact"] == name)["version"] = "8.2.0"
+        return result
+
+    runner.migrate_override = migrate
+    result = runner.run(plan.plan_id, apply=True, max_cycles=3)
+    assert all(sum(name in batch for batch in calls) == 1 for name in calls[0])
+    assert sum(o["status"] == "deferred" for o in result.objectives) == 12
+    assert verified == [True]
+
+
+def test_satisfied_intermediate_does_not_hide_required_transitive_prerequisite(tmp_path):
+    plan, observed, runner, calls, _ = setup(
+        tmp_path,
+        [
+            optional(),
+            optional("bridge", depends_on=["mysql"]),
+            optional("required", required=True, depends_on=["bridge"]),
+        ],
+    )
+    observed.inventory[1]["version"] = "8.2.0"
+    result = runner.run(plan.plan_id, apply=True)
+    assert calls == [["mysql"]]
+    assert result.objectives[1]["status"] == "blocked"
+    assert "required" in result.objectives[1]["reason"]
+
+
+def test_duplicate_transformation_occurrences_cannot_hide_partial_attempt(tmp_path):
+    steps = [TransformationSpec(recipe=f"example.Step{i}", artifact="g:a:1") for i in range(13)]
+    plan, _, runner, _, verified = setup(tmp_path, [optional(transformations=[*steps, steps[0]])])
+    result = runner.run(plan.plan_id, apply=True)
+    assert result.objectives[-1]["status"] == "blocked"
+    assert not verified
+
+
+def test_retired_stall_allows_a_new_attempt_after_evidence_regresses(tmp_path):
+    plan, observed, runner, calls, _ = setup(tmp_path, [optional()])
+    runner.run(plan.plan_id, apply=True)
+    observed.inventory[0]["version"] = "8.2.0"
+    assert runner.run(plan.plan_id, apply=True).status == "completed"
+    observed.inventory[0]["version"] = "9.7.0"
+    runner.run(plan.plan_id, apply=True)
+    assert calls == [["mysql"], ["mysql"]]
+
+
+def test_many_stalls_finish_with_findings_within_the_cycle_budget(tmp_path):
+    plan, _, runner, calls, verified = setup(tmp_path, [optional(f"stuck{i}") for i in range(182)])
+    result = runner.run(plan.plan_id, apply=True, max_cycles=14)
+    assert len(calls) == 14
+    assert sum(o["status"] == "deferred" for o in result.objectives) == 182
+    assert verified == [True]
+
+
+@pytest.mark.parametrize("count", [1, 14])
+def test_verified_source_work_with_remaining_rule_is_deferred(tmp_path, monkeypatch, count):
+    from types import SimpleNamespace
+
+    from refinery_ai.modernization.models import AnalysisAvailability
+
+    objective = optional(
+        category="source",
+        target=None,
+        completion=CompletionPredicate(
+            kind="finding", analyzer="sonarqube", finding_ids=["java:S2095"]
+        ),
+        transformations=[
+            TransformationSpec(recipe=f"example.Cleanup{i}", artifact="g:a:1") for i in range(count)
+        ],
+    )
+    plan, observed, runner, calls, verified = setup(tmp_path, [objective])
+    observed.analysis = [AnalysisAvailability(analyzer="sonarqube", status="completed")]
+    observed.findings = {"sonarqube": ["java:S2095"]}
+    receipts = []
+    original = runner.migrate_override
+
+    def migrate(child):
+        result = original(child)
+        for step in MigrationPlanStore(tmp_path).load(child).steps:
+            receipts.append(
+                SimpleNamespace(
+                    recipe=step,
+                    run_id=result.run_id,
+                    execution=SimpleNamespace(green=True),
+                    verification=SimpleNamespace(green=True),
+                )
+            )
+        return result
+
+    runner.migrate_override = migrate
+    monkeypatch.setattr(runner, "receipts", lambda _: receipts)
+    result = runner.run(plan.plan_id, apply=True)
+    row = result.objectives[-1]
+    assert row["status"] == "deferred"
+    assert "java:S2095" in row["target"] and "java:S2095" in row["observed"]
+    assert "sonarqube" in row["next_action"].lower()
+    assert len(calls) == (1 if count == 1 else 2)
+    assert verified == [True]
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_followup_does_not_revive_identical_deferred_repair(tmp_path, monkeypatch, changed):
+    from test_modernization_followups import case
+    from test_modernization_supplements import repair_plan
+
+    root, observed = case(tmp_path)
+    repair = repair_plan(tmp_path)
+    root.objectives.extend(repair.objectives)
+    root.targets.extend(repair.targets)
+    # Store this scenario as a fresh immutable root.
+    root.plan_id = "withrepair"
+    IntentPlanStore(tmp_path).save(root)
+    calls, verified = [], []
+
+    def resolve(original, current, identifier):
+        candidate = repair_plan(tmp_path).model_copy(update={"plan_id": identifier})
+        if changed:
+            candidate.objectives[0].transformations[0].recipe = "example.DifferentRepair"
+        return candidate
+
+    def migrate(child):
+        calls.append(child)
+        return MigrationRun(run_id="b" * 32, plan_id=child, status=RunStatus.COMPLETED)
+
+    runner = ModernizationRunner(
+        tmp_path,
+        Settings(),
+        collect=lambda: observed,
+        migrate=migrate,
+        verify_final=lambda: verified.append(True) or True,
+    )
+    monkeypatch.setattr(runner, "resolve_followup", resolve)
+    result = runner.run(root.plan_id, apply=True)
+    assert len(calls) == (2 if changed else 1)
+    deferred = [o for o in result.objectives if o["status"] == "deferred"]
+    assert len(deferred) == (2 if changed else 1)
+    assert "CVE-test" in deferred[0]["observed"]
+    assert verified == [True]
+
+
+def test_resume_reads_progress_saved_before_deferrals_existed(tmp_path):
+    plan, _, runner, calls, verified = setup(tmp_path, [optional()])
+    runner.run(plan.plan_id, apply=True)
+    store = ModernizationRunStore(tmp_path, Settings().state_directory, plan.plan_id)
+    progress = store.load()
+    progress.stalled_objectives = {}
+    progress.last_completed_child_run_id = None
+    progress.objectives[-1].status = "pending"
+    store.save(progress)
+    resumed = runner.run(plan.plan_id, apply=True)
+    assert resumed.objectives[-1]["status"] == "deferred"
+    assert calls == [["mysql"]]
+    assert verified == [True, True]

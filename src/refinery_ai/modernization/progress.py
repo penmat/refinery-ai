@@ -27,6 +27,8 @@ class StalledObjective(Contract):
     definition: str
     complete_attempt: bool
     previous_run_id: str | None = None
+    attempted_steps: list[str] = Field(default_factory=list)
+    repeated_partial: bool = False
 
 
 class ModernizationProgress(Contract):
@@ -335,3 +337,13 @@ def current_limitations(
         if checked.status == "advisory":
             current.append(checked.reason)
     return [item for item in intent.limitations if item not in historical] + current
+
+
+def prerequisites(intent: ModernizationIntentPlan) -> dict[str, set[str]]:
+    """Include ancestors even when an intermediate target is already satisfied."""
+    ancestors: dict[str, set[str]] = {}
+    for objective in intent.objectives:
+        ancestors[objective.id] = set(objective.depends_on)
+        for parent in objective.depends_on:
+            ancestors[objective.id].update(ancestors[parent])
+    return ancestors

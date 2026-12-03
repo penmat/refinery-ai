@@ -46,6 +46,7 @@ from refinery_ai.monitor.recording import (
     parent_invocation,
 )
 from refinery_ai.monitor.topology import graph_topology, save_topology
+from refinery_ai.planning_artifacts import MigrationPlanStore
 from refinery_ai.progress import capture_progress, report_progress
 
 
@@ -252,10 +253,15 @@ def run_modernization_graph(
         )
         assert isinstance(report.plan, RecipePlan)
         if not report.plan.recommendations:
+            for stalled in progress.stalled_objectives.values():
+                if not stalled.complete_attempt:
+                    stalled.repeated_partial = True
+            apply_stalled_objectives(intent, progress, progress.objectives)
+            store.save(progress)
             return {"result": finish(blocking_message(intent, progress, state["evidence"]))}
         identity = [execution_identity(s) for s in report.plan.recommendations]
         if identity == progress.previous_batch:
-            record_stalled_batch(intent, progress, report.plan.recommendations)
+            record_stalled_batch(intent, progress, report.plan.recommendations, repeated=True)
             store.save(progress)
             report_progress(
                 "Repeated migrations were set aside; continuing independent work. "
@@ -310,6 +316,10 @@ def run_modernization_graph(
             progress.source_fingerprint = evidence.source_fingerprint
         progress.pending_child = None
         progress.last_completed_child_run_id = result.run_id
+        completed = MigrationPlanStore(runner.repository, runner.settings.state_directory).load(
+            state["child"]
+        )
+        record_stalled_batch(intent, progress, completed.steps)
         store.save(progress)
         return {"child_run_id": result.run_id}
 

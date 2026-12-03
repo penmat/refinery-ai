@@ -14,7 +14,7 @@ from refinery_ai.models import (
 )
 from refinery_ai.modernization.evidence import ProjectEvidence
 from refinery_ai.modernization.models import ModernizationIntentPlan
-from refinery_ai.modernization.progress import ModernizationProgress
+from refinery_ai.modernization.progress import ModernizationProgress, prerequisites
 from refinery_ai.modernization.store import intent_digest
 from refinery_ai.modernization.transformations import execution_identity
 from refinery_ai.modernization.validation import validate_batch
@@ -29,6 +29,7 @@ def plan_batch(
     receipts: list[StepReceipt] | None = None,
 ) -> RunReport:
     statuses = {o.objective_id: o.status for o in progress.objectives}
+    ancestors = prerequisites(intent)
     steps: list[RecipeRecommendation] = []
     completed = {
         execution_identity(r.recipe)
@@ -39,7 +40,7 @@ def plan_batch(
         if (
             statuses.get(objective.id) != "pending"
             or objective.disposition != "executable"
-            or any(statuses.get(parent) != "satisfied" for parent in objective.depends_on)
+            or any(statuses.get(parent) != "satisfied" for parent in ancestors[objective.id])
         ):
             continue
         for transformation in objective.transformations:

@@ -32,5 +32,11 @@
 **Interfaces:** existing findings objective dictionaries; add a recognized completed-with-findings reason without changing legacy outcome protocol.
 - [x] Add failing rendering tests for named deferred work, expected/observed targets, next actions, and completion versus failure.
 - [x] Implement headings/details and keep old reports compatible.
-- [ ] Run all UI tests/build and full Python suite; obtain one independent review and resolve important findings test-first.
-- [ ] Commit validated result and preserve worktree; no merge/push or automatic retry of spring-petclinic-rest.
+- [x] Run all UI tests/build and full Python suite; obtain one independent review and resolve important findings test-first.
+- [x] Commit validated result and preserve worktree; no merge/push or automatic retry of spring-petclinic-rest.
+
+Validation: 1,004 Python tests passed, one skipped; 72 UI tests passed; UI build,
+Mypy (155 modules), changed-file Ruff and formatting passed. One independent review
+completed; all eight important findings have regression coverage and were fixed.
+Historical progress may omit the previous-attempt link when no child execution ID
+was recorded. Saved root plans remain immutable; revised goals require replanning.
