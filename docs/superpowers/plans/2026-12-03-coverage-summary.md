@@ -30,8 +30,18 @@
 
 **Interfaces:** `ProgressSummary({ events, coverage }: { events: MonitorEvent[]; coverage: CoverageResult })` consumes `selectInitialCoverage(state, children)`. Coverage collection and selector remain unchanged.
 
-- [ ] Update App integration tests to assert coverage inside Modernization progress, following the JDK table and before Modernization score, and absent from Analyze details. Update graph regression to require Analyze without coverage. Add summary pending-to-available/unavailable rendering checks.
-- [ ] Run `npm --prefix web/monitor test -- --run`; expect failures from missing summary coverage and existing Analyze coverage.
-- [ ] Move rendering, simplify the coverage component's unused compact mode, and style a wrapping summary row with the note “Measured once before migrations.” Restore normal Analyze dimensions.
-- [ ] Run the full monitor suite and production build/typecheck; expect all passing. Inspect the combined rendered summary at desktop and narrow widths.
-- [ ] Commit, obtain one independent review, address important findings with regression tests, and keep the worktree for review.
+- [x] Update App integration tests to assert coverage inside Modernization progress, following the JDK table and before Modernization score, and absent from Analyze details. Update graph regression to require Analyze without coverage. Add summary pending-to-available/unavailable rendering checks.
+- [x] Run `npm --prefix web/monitor test -- --run`; expect failures from missing summary coverage and existing Analyze coverage.
+- [x] Move rendering, simplify the coverage component's unused compact mode, and style a wrapping summary row with the note “Measured once before migrations.” Restore normal Analyze dimensions.
+- [x] Run the full monitor suite and production build/typecheck; expect all passing. Inspect the combined rendered summary at desktop and narrow widths.
+- [x] Commit, obtain one independent review, address important findings with regression tests, and keep the worktree for review.
+
+## Validation
+
+Baseline: 61 UI tests passed. Relocation regressions failed first (four failures),
+then all 62 UI tests passed. Production build and TypeScript checks passed.
+The built UI was visually inspected with parking-api journals at desktop and
+600px width: JDK 9 → 21, initial line 67% / branch 22%, then modernization score.
+Independent review found no actionable issues and declined no judgments.
+Collection, selector, and backend code are unchanged. Worktree kept for review;
+no merge, push, or running migration changes are part of this request.
