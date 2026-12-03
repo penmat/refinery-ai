@@ -217,7 +217,18 @@ class ModernizationRunner:
                 f"{intent.mode.value} · Java {intent.requested_jdk}",
                 kind="modernization",
             )
+            from refinery_ai.monitor.findings import save_run_findings
+
+            result = ModernizationRunResult(
+                plan_id=plan_id,
+                status="needs_review",
+                cycles=0,
+                message="Destination blocked: " + "; ".join(intent.blocked_reasons),
+                limitations=intent.limitations,
+                findings=self.source_findings(intent, None, []),
+            )
             try:
+                save_run_findings(state_root, reporter.run_id, reporter.generation, result)
                 save_topology(
                     state_root,
                     modernization_monitor_id(intent.plan_id),
@@ -232,14 +243,7 @@ class ModernizationRunner:
                 )
             finally:
                 reporter.close()
-            return ModernizationRunResult(
-                plan_id=plan_id,
-                status="needs_review",
-                cycles=0,
-                message="Destination blocked: " + "; ".join(intent.blocked_reasons),
-                limitations=intent.limitations,
-                findings=self.source_findings(intent, None, []),
-            )
+            return result
         store = ModernizationRunStore(self.repository, self.settings.state_directory, plan_id)
         progress = self.prepare_execution(intent, store)
         from refinery_ai.workflows.modernization import run_modernization_graph

@@ -28,6 +28,7 @@ from refinery_ai.modernization.runner import (
     ModernizationRunStore,
 )
 from refinery_ai.modernization.transformations import execution_identity
+from refinery_ai.monitor.findings import save_run_findings
 from refinery_ai.monitor.migration_details import describe_migrations
 from refinery_ai.monitor.models import AnalysisSummary
 from refinery_ai.monitor.recording import (
@@ -339,6 +340,10 @@ def run_modernization_graph(
                     if evidence is not None
                     else None
                 )
+                if "result" in update:
+                    save_run_findings(
+                        store.state_root, reporter.run_id, reporter.generation, update["result"]
+                    )
                 reporter.emit(
                     name,
                     "completed",

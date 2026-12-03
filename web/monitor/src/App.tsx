@@ -1,6 +1,7 @@
+import { FindingsPanel } from "./FindingsPanel";
 import { ProgressSummary } from "./ProgressSummary";
 import { selectInitialCoverage } from "./InitialTestCoverage";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -44,11 +45,19 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [state, setState] = useState<State>(emptyState);
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
+  const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(
+    null,
+  );
+  const findingsTrigger = useRef<HTMLAnchorElement | null>(null);
   const [connection, setConnection] = useState("Connecting");
   const [error, setError] = useState<string | null>(null);
   const [discoveryErrors, setDiscoveryErrors] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
   const [reload, setReload] = useState(0);
+  const [findingsSelection, setFindingsSelection] = useState<{
+    runId: string;
+    generation: number;
+  } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     let busy = false;
@@ -81,6 +90,8 @@ export default function App() {
     setSnapshot(null);
     setState(emptyState());
     setSelectedNode(null);
+    setSelectedExecutionId(null);
+    setFindingsSelection(null);
     setError(null);
     setConnection("Connecting");
     void getSnapshot(selectedRun, controller.signal)
@@ -136,6 +147,9 @@ export default function App() {
   );
   const summary = summarize(state, children);
   const latestGeneration = state.events.at(-1)?.generation;
+  useEffect(() => {
+    setFindingsSelection(null);
+  }, [selectedRun, latestGeneration]);
   const blockingReason = [...state.events]
     .reverse()
     .find(
@@ -159,7 +173,30 @@ export default function App() {
   const visits = Object.values(state.visits)
     .filter((v) => v.phase === selectedNode)
     .sort((a, b) => b.sequence - a.sequence);
-  const currentChild = latestMigrationChild(visits[0], children);
+  const currentVisit =
+    visits.find((visit) => visit.execution_id === selectedExecutionId) ??
+    visits[0];
+  const currentChild = latestMigrationChild(currentVisit, children);
+  const findingsLink = (generation: number) => (
+    <a
+      className="findings-link"
+      href="#run-findings"
+      onClick={(event) => {
+        event.preventDefault();
+        findingsTrigger.current = event.currentTarget;
+        const heading = document.getElementById("findings-heading");
+        heading?.focus({ preventScroll: true });
+        heading?.scrollIntoView?.({ block: "nearest" });
+        if (selectedRun)
+          setFindingsSelection({ runId: selectedRun, generation });
+      }}
+    >
+      View findings <ArrowUpRight size={13} aria-hidden="true" />
+    </a>
+  );
+  const reviewOutcome = (outcome: string) =>
+    outcome === "completed_with_findings" || outcome === "review_required";
+
   const showTime = (value: string | null | undefined) =>
     value
       ? new Date(value).toLocaleTimeString([], {
@@ -349,25 +386,43 @@ export default function App() {
                     </span>
                   </div>
                 </div>
-                <span
-                  className={`outcome-pill ${summary.status === "completed" ? "good" : summary.status === "completed_with_findings" || summary.status === "review_required" ? "review" : summary.status === "failed" ? "failed" : ""}`}
-                >
-                  {summary.status === "completed" ||
-                  summary.status === "completed_with_findings" ? (
-                    <Check size={13} />
-                  ) : (
-                    <Circle size={11} />
-                  )}{" "}
-                  {summary.status === "unknown"
-                    ? "Outcome unconfirmed"
-                    : outcomeLabel(summary.status)}
-                </span>
+                <div className="run-outcome">
+                  <span
+                    className={`outcome-pill ${summary.status === "completed" ? "good" : summary.status === "completed_with_findings" || summary.status === "review_required" ? "review" : summary.status === "failed" ? "failed" : ""}`}
+                  >
+                    {summary.status === "completed" ||
+                    summary.status === "completed_with_findings" ? (
+                      <Check size={13} />
+                    ) : (
+                      <Circle size={11} />
+                    )}{" "}
+                    {summary.status === "unknown"
+                      ? "Outcome unconfirmed"
+                      : outcomeLabel(summary.status)}
+                  </span>
+                  {current?.kind === "modernization" &&
+                    reviewOutcome(summary.status) &&
+                    latestGeneration != null &&
+                    findingsLink(latestGeneration)}
+                </div>
               </div>
               {blockingReason && (
                 <p className="detail-note" role="alert">
                   {blockingReason}
                 </p>
               )}
+              {findingsSelection?.runId === selectedRun &&
+                findingsSelection && (
+                  <FindingsPanel
+                    key={`${findingsSelection.runId}:${findingsSelection.generation}`}
+                    runId={findingsSelection.runId}
+                    generation={findingsSelection.generation}
+                    onClose={() => {
+                      setFindingsSelection(null);
+                      findingsTrigger.current?.focus();
+                    }}
+                  />
+                )}
               {(current?.kind === "profile" ||
                 current?.kind === "modernization") && (
                 <ProgressSummary
@@ -466,7 +521,10 @@ export default function App() {
                       topology={snapshot.topology}
                       state={state}
                       selected={selectedNode}
-                      onSelect={setSelectedNode}
+                      onSelect={(node) => {
+                        setSelectedNode(node);
+                        setSelectedExecutionId(null);
+                      }}
                       childrenByNode={childrenByNode}
                       migrationRuns={
                         current?.kind === "migration"
@@ -514,13 +572,17 @@ export default function App() {
                     <div className="detail-content">
                       <span className="eyebrow">WORKFLOW NODE</span>
                       <h2>{label(selectedNode)}</h2>
-                      {visits[0]?.failure_reason && (
+                      {currentVisit?.failure_reason && (
                         <p className="detail-note">
-                          {visits[0].failure_reason}
+                          {currentVisit.failure_reason}
                         </p>
                       )}
+                      {current?.kind === "modernization" &&
+                        currentVisit &&
+                        reviewOutcome(eventOutcome(currentVisit)) &&
+                        findingsLink(currentVisit.generation)}
                       {selectedNode === "analyze" ? (
-                        <AnalysisDetails visit={visits[0]} />
+                        <AnalysisDetails visit={currentVisit} />
                       ) : selectedNode === "migrate" ? (
                         <MigrationDetails
                           child={currentChild}
@@ -673,7 +735,10 @@ export default function App() {
                       <button
                         key={event.event_id}
                         className="activity-row"
-                        onClick={() => setSelectedNode(event.phase)}
+                        onClick={() => {
+                          setSelectedNode(event.phase);
+                          setSelectedExecutionId(event.execution_id);
+                        }}
                       >
                         <span className="event-time">
                           {showTime(event.timestamp)}

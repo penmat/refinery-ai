@@ -6,6 +6,7 @@ import {
   fireEvent,
   waitFor,
   cleanup,
+  act,
   within,
 } from "@testing-library/react";
 import App from "./App";
@@ -415,7 +416,26 @@ it.each([
   vi.stubGlobal("fetch", async (path: string) => ({
     ok: true,
     json: async () =>
-      path === "/api/runs" ? { runs: [run], diagnostics: [] } : snapshot,
+      path === "/api/runs"
+        ? { runs: [run], diagnostics: [] }
+        : path.includes("/findings?")
+          ? {
+              run_id: run.run_id,
+              generation: 0,
+              message: reason,
+              findings: [
+                {
+                  status: "unsupported",
+                  message: "Review this use of reflection",
+                  path: "src/App.java",
+                  line: "42",
+                  reason: "Requires manual review",
+                },
+              ],
+              limitations: [],
+              objectives: [],
+            }
+          : snapshot,
   }));
   render(<App />);
   const outcome = await screen.findByText(expected, {
@@ -423,6 +443,25 @@ it.each([
   });
   expect(outcome.className).toContain(style);
   expect(screen.getByRole("alert").textContent).toContain(reason);
+  if (style === "review") {
+    const link = screen.getByRole("link", { name: "View findings" });
+    expect(link.getAttribute("href")).toBe("#run-findings");
+    fireEvent.click(link);
+    expect(
+      await screen.findByText("Review this use of reflection"),
+    ).toBeTruthy();
+    expect(screen.getByText("src/App.java:42")).toBeTruthy();
+    link.focus();
+    fireEvent.click(link);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Findings requiring review" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Close findings" }));
+    expect(document.activeElement).toBe(link);
+    expect(
+      screen.queryByRole("region", { name: "Findings requiring review" }),
+    ).toBeNull();
+  }
 });
 
 it.each(["analyze", "plan", "migrate"])(
@@ -483,5 +522,142 @@ it.each(["analyze", "plan", "migrate"])(
       .getByRole("heading", { name: "Step details" })
       .closest("aside");
     expect(visit?.textContent).toContain("Baseline validation failed");
+    expect(
+      within(visit as HTMLElement).getByRole("link", { name: "View findings" }),
+    ).toBeTruthy();
   },
 );
+
+function reviewFixture() {
+  const run: Run = {
+    run_id: "f".repeat(32),
+    profile: "Review history",
+    kind: "modernization",
+    parent_run_id: null,
+    parent_execution_id: null,
+    status: "needs_review",
+    first_seen: null,
+    last_seen: null,
+    event_count: 1,
+    diagnostics: [],
+  };
+  const event = {
+    schema_version: 1 as const,
+    run_id: run.run_id,
+    sequence: 1,
+    event_id: "old-review",
+    execution_id: "old-analysis",
+    phase: "analyze",
+    lifecycle: "completed" as const,
+    generation: 0,
+    timestamp: "2026-12-03T10:00:00Z",
+    outcome: "needs_review",
+    failure_reason:
+      "Executable objectives verified; remaining findings require review",
+  };
+  const snapshot: Snapshot = {
+    run,
+    events: [event],
+    cursor: 1,
+    diagnostics: [],
+    topology: {
+      kind: "modernization",
+      version: "1",
+      historical: true,
+      nodes: [],
+      edges: [],
+    },
+  };
+  vi.stubGlobal("fetch", async (path: string) => ({
+    ok: true,
+    json: async () =>
+      path === "/api/runs"
+        ? { runs: [run], diagnostics: [] }
+        : path.includes("/findings?")
+          ? {
+              run_id: run.run_id,
+              generation: path.includes("generation=0") ? 0 : 1,
+              message: "Report",
+              findings: [],
+              limitations: path.includes("generation=0")
+                ? ["Earlier unresolved issue"]
+                : [],
+              objectives: [],
+            }
+          : snapshot,
+  }));
+  return { run, event, snapshot };
+}
+
+it("closes an open findings report when the same run resumes live", async () => {
+  const { run, event } = reviewFixture();
+  let stream: { onmessage: ((message: { data: string }) => void) | null };
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      onmessage: ((message: { data: string }) => void) | null = null;
+      onopen = null;
+      onerror = null;
+      constructor() {
+        stream = this;
+      }
+      addEventListener() {}
+      close() {}
+    },
+  );
+  render(<App />);
+  // Open the review visit because this fixture has no terminal run event yet.
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: /analyze.*Completed with findings/,
+    }),
+  );
+  fireEvent.click(screen.getByRole("link", { name: "View findings" }));
+  await screen.findByText("Earlier unresolved issue");
+  act(() =>
+    stream.onmessage?.({
+      data: JSON.stringify({
+        ...event,
+        run_id: run.run_id,
+        sequence: 2,
+        event_id: "resume",
+        execution_id: "new-analysis",
+        generation: 1,
+        lifecycle: "started",
+        outcome: null,
+        failure_reason: null,
+      }),
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("region", { name: "Findings requiring review" }),
+    ).toBeNull(),
+  );
+});
+
+it("opens the original report when an older review activity is selected", async () => {
+  const { event, snapshot } = reviewFixture();
+  snapshot.events.push({
+    ...event,
+    sequence: 2,
+    event_id: "new-clean",
+    execution_id: "new-analysis",
+    generation: 1,
+    outcome: "completed",
+    failure_reason: null,
+  });
+  snapshot.cursor = 2;
+  vi.stubGlobal("EventSource", Stream);
+  render(<App />);
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: /analyze.*Completed with findings/,
+    }),
+  );
+  const details = screen
+    .getByRole("heading", { name: "Step details" })
+    .closest("aside")!;
+  fireEvent.click(within(details).getByRole("link", { name: "View findings" }));
+  expect(await screen.findByText("Earlier unresolved issue")).toBeTruthy();
+});

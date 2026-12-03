@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
+import { getFindings, type FindingsReport } from "./api";
+import { label } from "./state";
+
+export function FindingsPanel({
+  runId,
+  generation,
+  onClose,
+}: {
+  runId: string;
+  generation: number;
+  onClose: () => void;
+}) {
+  const [report, setReport] = useState<FindingsReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    setReport(null);
+    setError(null);
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView?.({ block: "nearest" });
+    void getFindings(runId, generation, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) setReport(data);
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted)
+          setError(
+            failure instanceof Error
+              ? failure.message
+              : "The findings report could not be read.",
+          );
+      });
+    return () => controller.abort();
+  }, [runId, generation, retry]);
+  const findings =
+    report?.findings.filter((finding) => finding.status !== "fixed") ?? [];
+  const objectives =
+    report?.objectives.filter(
+      (objective) => objective.status !== "satisfied",
+    ) ?? [];
+  return (
+    <section
+      id="run-findings"
+      className="panel findings-panel"
+      aria-labelledby="findings-heading"
+    >
+      <div className="panel-heading">
+        <h3 id="findings-heading" tabIndex={-1} ref={heading}>
+          Findings requiring review
+        </h3>
+        <button aria-label="Close findings" onClick={onClose}>
+          <X size={15} />
+        </button>
+      </div>
+      <div className="findings-content">
+        <p className="finding-meta">Execution attempt {generation + 1}</p>
+        {!report && !error && <p role="status">Loading findings…</p>}
+        {error && (
+          <>
+            <p role="alert">{error}</p>
+            <button
+              className="findings-retry"
+              onClick={() => setRetry((value) => value + 1)}
+            >
+              Try again
+            </button>
+          </>
+        )}
+        {report && (
+          <>
+            <p className="findings-summary">{report.message}</p>
+            {!findings.length &&
+              !objectives.length &&
+              !report.limitations.length && (
+                <p>No remaining findings were recorded.</p>
+              )}
+            {!!findings.length && (
+              <>
+                <h4>Remaining findings ({findings.length})</h4>
+                <ul className="findings-list">
+                  {findings.map((finding, index) => (
+                    <li key={finding.fingerprint || index}>
+                      <strong>
+                        {finding.message ||
+                          finding.rule ||
+                          "Finding requires review"}
+                      </strong>
+                      <p className="finding-meta">
+                        {[
+                          finding.severity,
+                          finding.analyzer,
+                          finding.rule,
+                          finding.status && label(finding.status),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                      {finding.path && (
+                        <code>
+                          {finding.path}
+                          {finding.line ? `:${finding.line}` : ""}
+                        </code>
+                      )}
+                      {finding.reason && <p>{finding.reason}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {!!report.limitations.length && (
+              <>
+                <h4>Limitations and coverage gaps</h4>
+                <ul className="findings-list">
+                  {report.limitations.map((limitation, index) => (
+                    <li key={index}>{limitation}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {!!objectives.length && (
+              <>
+                <h4>Objectives requiring review</h4>
+                <ul className="findings-list">
+                  {objectives.map((objective, index) => (
+                    <li key={objective.id || index}>
+                      <strong>{objective.id}</strong>
+                      <span className="finding-meta">
+                        {label(objective.status ?? "unknown")}
+                      </span>
+                      <p>{objective.reason}</p>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

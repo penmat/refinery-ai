@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 from pathlib import Path
 from typing import Literal
 
 from pydantic import ValidationError
 
 from refinery_ai.migrations.run_store import safe_owned_path, safe_state_root
+from refinery_ai.monitor.findings import MAX_REPORT_BYTES, RunFindingsReport
 from refinery_ai.monitor.history import migration_history
 from refinery_ai.monitor.models import GraphTopology, MonitorEvent, RunSnapshot, RunSummary
 from refinery_ai.monitor.topology import current_topology
@@ -100,33 +102,53 @@ class JournalCatalog:
         return safe_owned_path(self.state_root, relative)
 
     def _metadata(self, run_id: str) -> bytes:
-        relative = f"monitor-topologies/{run_id}.json"
+        return self._read_metadata("monitor-topologies", f"{run_id}.json")
+
+    def _read_metadata(self, directory: str, filename: str, max_bytes: int = MAX_LINE) -> bytes:
+        relative = f"{directory}/{filename}"
         path = self._owned(relative)
         if os.name != "posix":
-            return path.read_bytes()
+            with path.open("rb") as stream:
+                data = stream.read(max_bytes + 1)
+                if len(data) > max_bytes:
+                    raise ValueError("Monitor metadata exceeds size limit")
+                return data
         # Anchor every component to a checked directory descriptor so a rename
         # between validation and reading cannot redirect the metadata read.
         root_fd = os.open(self.state_root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
-            stat = os.fstat(root_fd)
-            if (stat.st_dev, stat.st_ino) != self.root_identity:
+            root_stat = os.fstat(root_fd)
+            if (root_stat.st_dev, root_stat.st_ino) != self.root_identity:
                 raise ValueError("State root changed")
             directory_fd = os.open(
-                "monitor-topologies", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd
+                directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd
             )
             try:
                 file_fd = os.open(
-                    f"{run_id}.json", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=directory_fd
+                    filename, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory_fd
                 )
                 with os.fdopen(file_fd, "rb") as stream:
-                    data = stream.read(MAX_LINE + 1)
-                    if len(data) > MAX_LINE:
-                        raise ValueError("Topology metadata exceeds 1 MiB")
+                    if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                        raise ValueError("Monitor metadata must be a regular file")
+                    data = stream.read(max_bytes + 1)
+                    if len(data) > max_bytes:
+                        raise ValueError("Monitor metadata exceeds size limit")
                     return data
             finally:
                 os.close(directory_fd)
         finally:
             os.close(root_fd)
+
+    def findings(self, run_id: str, generation: int) -> RunFindingsReport:
+        validate_run_id(run_id)
+        if generation < 0:
+            raise ValueError("Invalid generation")
+        report = RunFindingsReport.model_validate_json(
+            self._read_metadata("monitor-findings", f"{run_id}-{generation}.json", MAX_REPORT_BYTES)
+        )
+        if report.run_id != run_id or report.generation != generation:
+            raise ValueError("Findings report identity does not match")
+        return report
 
     def journal(self, run_id: str) -> tuple[Path, Literal["profile", "migration", "modernization"]]:
         validate_run_id(run_id)

@@ -9,3 +9,33 @@ export const listRuns = (signal?: AbortSignal) =>
   get<{ runs: Run[]; diagnostics: string[] }>("/api/runs", signal);
 export const getSnapshot = (id: string, signal?: AbortSignal) =>
   get<Snapshot>(`/api/runs/${encodeURIComponent(id)}`, signal);
+
+export interface FindingsReport {
+  run_id: string;
+  generation: number;
+  message: string;
+  findings: Record<string, string>[];
+  limitations: string[];
+  objectives: Record<string, string>[];
+}
+
+export async function getFindings(
+  runId: string,
+  generation: number,
+  signal?: AbortSignal,
+): Promise<FindingsReport> {
+  const response = await fetch(
+    `/api/runs/${encodeURIComponent(runId)}/findings?generation=${generation}`,
+    { signal },
+  );
+  if (response.status === 404) {
+    throw new Error(
+      "No findings report was saved for this execution. Older runs may only contain the completion summary.",
+    );
+  }
+  if (!response.ok)
+    throw new Error(
+      "The findings report could not be read. It may be unavailable or invalid.",
+    );
+  return response.json() as Promise<FindingsReport>;
+}

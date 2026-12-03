@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { FindingsPanel } from "./FindingsPanel";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+const report = {
+  run_id: "a".repeat(32),
+  generation: 0,
+  message: "Executable objectives verified; remaining findings require review",
+  findings: [
+    {
+      fingerprint: "one",
+      status: "unsupported",
+      severity: "high",
+      analyzer: "sonarqube",
+      rule: "java:S123",
+      path: "src/App.java",
+      line: "42",
+      message: "Validate this input",
+      reason: "No automatic recipe covers this rule",
+    },
+    { fingerprint: "two", status: "fixed", message: "Removed finding" },
+  ],
+  limitations: ["Dependency scan incomplete"],
+  objectives: [
+    {
+      id: "manual-security-review",
+      status: "advisory",
+      reason: "Review dependency ownership",
+    },
+    { id: "java", status: "satisfied", reason: "Java 21 verified" },
+  ],
+};
+
+it("shows unresolved findings, locations and reasons, plus coverage gaps and objectives", async () => {
+  vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => report }));
+  render(
+    <FindingsPanel runId={report.run_id} generation={0} onClose={() => {}} />,
+  );
+  expect(await screen.findByText("Validate this input")).toBeTruthy();
+  expect(screen.getByText("src/App.java:42")).toBeTruthy();
+  expect(screen.getByText(/java:S123/)).toBeTruthy();
+  expect(screen.getByText("No automatic recipe covers this rule")).toBeTruthy();
+  expect(screen.getByText("Dependency scan incomplete")).toBeTruthy();
+  expect(screen.getByText("Review dependency ownership")).toBeTruthy();
+  expect(screen.queryByText("Removed finding")).toBeNull();
+  expect(screen.queryByText("Java 21 verified")).toBeNull();
+});
+
+it.each([404, 422, 500])(
+  "explains unavailable report (%s) without claiming the run is clean",
+  async (status) => {
+    vi.stubGlobal("fetch", async () => ({ ok: false, status }));
+    render(
+      <FindingsPanel runId={report.run_id} generation={0} onClose={() => {}} />,
+    );
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(
+      screen.queryByText("No remaining findings were recorded."),
+    ).toBeNull();
+    if (status === 404)
+      expect(screen.getByRole("alert").textContent).toContain(
+        "No findings report was saved",
+      );
+  },
+);
+
+it("distinguishes an empty recorded report from missing data", async () => {
+  vi.stubGlobal("fetch", async () => ({
+    ok: true,
+    json: async () => ({
+      ...report,
+      findings: [],
+      limitations: [],
+      objectives: [],
+    }),
+  }));
+  render(
+    <FindingsPanel runId={report.run_id} generation={0} onClose={() => {}} />,
+  );
+  expect(
+    await screen.findByText("No remaining findings were recorded."),
+  ).toBeTruthy();
+});
+
+it("ignores a delayed report from a previous selection", async () => {
+  let resolveOld!: (response: unknown) => void;
+  const old = new Promise((resolve) => {
+    resolveOld = resolve;
+  });
+  vi.stubGlobal("fetch", async (url: string) =>
+    url.includes("generation=0")
+      ? old
+      : {
+          ok: true,
+          json: async () => ({
+            ...report,
+            generation: 1,
+            findings: [],
+            limitations: ["Latest scan gap"],
+            objectives: [],
+          }),
+        },
+  );
+  const { rerender } = render(
+    <FindingsPanel runId={report.run_id} generation={0} onClose={() => {}} />,
+  );
+  rerender(
+    <FindingsPanel runId={report.run_id} generation={1} onClose={() => {}} />,
+  );
+  await screen.findByText("Latest scan gap");
+  resolveOld({ ok: true, json: async () => report });
+  await waitFor(() =>
+    expect(screen.queryByText("Validate this input")).toBeNull(),
+  );
+  expect(screen.getByText("Latest scan gap")).toBeTruthy();
+});

@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any, Protocol
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -101,6 +101,16 @@ def create_app(
     def snapshot(run_id: str) -> Any:
         check_run(run_id)
         return catalog.snapshot(run_id)
+
+    @app.get("/api/runs/{run_id}/findings")
+    def findings(run_id: str, generation: int = Query(ge=0)) -> Any:
+        check_run(run_id)
+        try:
+            return catalog.findings(run_id, generation)
+        except FileNotFoundError as error:
+            raise HTTPException(404, "No findings report was saved for this execution") from error
+        except (OSError, ValueError) as error:
+            raise HTTPException(422, "Findings report is unavailable or invalid") from error
 
     @app.get("/api/runs/{run_id}/events")
     async def events(request: Request, run_id: str, after: int = 0) -> StreamingResponse:

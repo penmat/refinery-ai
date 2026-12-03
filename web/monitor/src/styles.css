@@ -1394,3 +1394,75 @@ dd {
 .progress-summary .initial-test-coverage + .scorecard {
   margin-top: 0;
 }
+
+.run-outcome {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+.findings-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #506a46;
+  font-size: 12px;
+  font-weight: 500;
+  text-underline-offset: 3px;
+}
+.detail-content > .findings-link {
+  margin-bottom: 14px;
+}
+.findings-panel {
+  margin: 18px 0;
+}
+.findings-content {
+  padding: 4px 22px 22px;
+  max-height: 560px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.findings-content h4 {
+  margin: 22px 0 12px;
+  font-size: 13px;
+  color: #506a46;
+}
+.findings-summary {
+  font-size: 13px;
+  color: #627257;
+}
+.findings-list {
+  padding-left: 20px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.findings-list li {
+  margin-bottom: 14px;
+}
+.findings-list strong,
+.finding-meta {
+  display: block;
+}
+.findings-list p {
+  margin: 5px 0;
+}
+.finding-meta {
+  color: #68745e;
+  font-size: 11px;
+}
+.findings-list code {
+  font-size: 11px;
+}
+.findings-content [role="alert"] {
+  font-size: 13px;
+  color: #8b4d32;
+}
+.findings-retry {
+  cursor: pointer;
+  background: #f3f6eb;
+  color: #506a46;
+  border: 1px solid #dce4d2;
+  border-radius: 5px;
+  padding: 7px 12px;
+}
