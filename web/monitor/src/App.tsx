@@ -25,6 +25,8 @@ import {
   emptyState,
   summarize,
   latestMigrationChild,
+  outcomeLabel,
+  eventOutcome,
   label,
   duration,
   shortId,
@@ -137,8 +139,8 @@ export default function App() {
     .reverse()
     .find(
       (event) =>
-        event.phase === "run" &&
-        event.lifecycle === "completed" &&
+        (event.phase === "run" || event.lifecycle === "failed") &&
+        (event.lifecycle === "completed" || event.lifecycle === "failed") &&
         event.generation === latestGeneration,
     )?.failure_reason;
   const childrenByNode = useMemo(() => {
@@ -347,16 +349,17 @@ export default function App() {
                   </div>
                 </div>
                 <span
-                  className={`outcome-pill ${summary.status === "completed" ? "good" : ""}`}
+                  className={`outcome-pill ${summary.status === "completed" ? "good" : summary.status === "completed_with_findings" || summary.status === "review_required" ? "review" : summary.status === "failed" ? "failed" : ""}`}
                 >
-                  {summary.status === "completed" ? (
+                  {summary.status === "completed" ||
+                  summary.status === "completed_with_findings" ? (
                     <Check size={13} />
                   ) : (
                     <Circle size={11} />
                   )}{" "}
                   {summary.status === "unknown"
                     ? "Outcome unconfirmed"
-                    : label(summary.status)}
+                    : outcomeLabel(summary.status)}
                 </span>
               </div>
               {blockingReason && (
@@ -480,8 +483,12 @@ export default function App() {
                       Started, unconfirmed
                     </span>
                     <span>
+                      <i className="legend-dot review" />
+                      Findings / review required
+                    </span>
+                    <span>
                       <i className="legend-dot failure" />
-                      Failed / attention
+                      Execution failed
                     </span>
                     <span className="legend-note">
                       Solid green edges show observed routes
@@ -668,7 +675,7 @@ export default function App() {
                         </span>
                         <span className="event-phase">
                           <i
-                            className={`legend-dot ${event.lifecycle === "completed" ? "complete" : event.lifecycle === "started" || event.lifecycle === "progress" ? "pending" : event.lifecycle === "usage" ? "" : "failure"}`}
+                            className={`legend-dot ${event.lifecycle === "completed" && event.outcome === "needs_review" ? "review" : event.lifecycle === "completed" ? "complete" : event.lifecycle === "started" || event.lifecycle === "progress" ? "pending" : event.lifecycle === "usage" ? "" : "failure"}`}
                           />
                           {label(event.phase)}
                           {event.repair_attempt ? (
@@ -678,8 +685,10 @@ export default function App() {
                         <span className="event-outcome">
                           {event.failure_reason ??
                             event.progress_message ??
-                            label(event.lifecycle)}
-                          {event.outcome && <> · {label(event.outcome)}</>}
+                            outcomeLabel(event.lifecycle)}
+                          {event.outcome && (
+                            <> · {outcomeLabel(eventOutcome(event))}</>
+                          )}
                         </span>
                         <span className="event-time">
                           {event.duration_seconds == null

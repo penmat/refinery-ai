@@ -1323,3 +1323,32 @@ dd {
   border-top: 1px solid #dde4d7;
   border-radius: 0;
 }
+
+.outcome-pill.review,
+.status-completed-with-findings,
+.status-review-required {
+  background: #fff9e8;
+  border-color: #d9bd70;
+  color: #806016;
+}
+.status-completed-with-findings .node-icon,
+.status-review-required .node-icon {
+  background: #faedc5;
+  color: #806016;
+}
+.legend-dot.review {
+  background: #bc9029;
+}
+.outcome-pill.failed {
+  background: #fff0ee;
+  border-color: #d99b92;
+  color: #a1392b;
+}
+.status-failed {
+  border-color: #d99b92;
+  background: #fff0ee;
+}
+.status-failed .node-icon {
+  color: #a1392b;
+  background: #f8dcd6;
+}

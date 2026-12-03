@@ -186,6 +186,35 @@ export function applyEvents(state: State, events: MonitorEvent[]): State {
   }
   return next;
 }
+// Older journals use needs_review for both blocked work and verified completion.
+// Only the explicit verified-completion message supports the stronger success label.
+export function eventOutcome(event: MonitorEvent): string {
+  if (event.lifecycle === "failed") return "failed";
+  if (event.outcome === "needs_review") {
+    return event.failure_reason ===
+      "Executable objectives verified; remaining findings require review"
+      ? "completed_with_findings"
+      : "review_required";
+  }
+  return event.outcome ?? event.lifecycle;
+}
+
+export function outcomeLabel(status: string): string {
+  if (
+    status === "completed_with_findings" ||
+    status === "completed with findings"
+  )
+    return "Completed with findings";
+  if (
+    status === "review_required" ||
+    status === "review required" ||
+    status === "needs_review"
+  )
+    return "Review required";
+  if (status === "failed") return "Execution failed";
+  return label(status);
+}
+
 export function nodeStatus(state: State, phase: string): string | null {
   if (phase === "__start__" || phase === "__end__") return null;
   const event = Object.values(state.visits)
@@ -194,9 +223,11 @@ export function nodeStatus(state: State, phase: string): string | null {
   if (!event) return "not visited";
   if (event.lifecycle === "started") return "unconfirmed";
   if (event.lifecycle === "completed")
-    return event.outcome === "needs_review" || event.outcome?.includes("failed")
-      ? "needs attention"
-      : "completed";
+    return event.outcome === "needs_review"
+      ? eventOutcome(event).replaceAll("_", " ")
+      : event.outcome?.includes("failed")
+        ? "needs attention"
+        : "completed";
   return event.lifecycle;
 }
 export function summarize(
@@ -289,7 +320,7 @@ export function summarize(
         ).size,
     errors: state.events.filter((e) => e.lifecycle === "failed").length,
     status:
-      terminal?.outcome ??
+      (terminal ? eventOutcome(terminal) : null) ??
       (last?.lifecycle === "failed" || last?.lifecycle === "cancelled"
         ? last.lifecycle
         : "unknown"),

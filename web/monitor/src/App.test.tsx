@@ -317,7 +317,19 @@ it("retains timestamped analysis progress in activity history after completion",
   expect(row?.querySelector(".event-phase")?.textContent).toContain("analyze");
 });
 
-it("shows a blocked destination in the run summary and event history", async () => {
+it.each([
+  [
+    "Destination blocked: unsupported framework version",
+    "Review required",
+    "review",
+  ],
+  [
+    "Executable objectives verified; remaining findings require review",
+    "Completed with findings",
+    "review",
+  ],
+  ["Analyzer crashed", "Execution failed", "failed"],
+])("shows the distinct run outcome for %s", async (reason, expected, style) => {
   const run: Run = {
     run_id: "a".repeat(32),
     profile: "Full migration",
@@ -363,9 +375,9 @@ it("shows a blocked destination in the run summary and event history", async () 
         phase: "run",
         sequence: 3,
         event_id: "end",
-        lifecycle: "completed",
+        lifecycle: style === "failed" ? "failed" : "completed",
         outcome: "needs_review",
-        failure_reason: "Destination blocked: unsupported framework version",
+        failure_reason: reason,
       },
     ],
   };
@@ -376,15 +388,11 @@ it("shows a blocked destination in the run summary and event history", async () 
       path === "/api/runs" ? { runs: [run], diagnostics: [] } : snapshot,
   }));
   render(<App />);
-  await screen.findByRole("alert");
-  expect(screen.getByRole("alert").textContent).toContain(
-    "Destination blocked: unsupported framework version",
-  );
-  expect(
-    screen.getAllByText("Destination blocked: unsupported framework version", {
-      exact: false,
-    }).length,
-  ).toBe(2);
+  const outcome = await screen.findByText(expected, {
+    selector: ".outcome-pill",
+  });
+  expect(outcome.className).toContain(style);
+  expect(screen.getByRole("alert").textContent).toContain(reason);
 });
 
 it.each(["analyze", "plan", "migrate"])(
@@ -438,7 +446,7 @@ it.each(["analyze", "plan", "migrate"])(
     render(<App />);
     fireEvent.click(
       await screen.findByRole("button", {
-        name: new RegExp(`${phase}.*needs review`),
+        name: new RegExp(`${phase}.*Review required`),
       }),
     );
     const visit = screen

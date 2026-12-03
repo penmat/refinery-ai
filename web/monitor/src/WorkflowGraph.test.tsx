@@ -252,3 +252,67 @@ it.each([0, 260])(
     expect(node.style.visibility).toBe("visible");
   },
 );
+
+it("renders verified findings in amber and execution failures separately", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const state = applyEvents(emptyState(), [
+    {
+      schema_version: 1,
+      run_id: "run",
+      event_id: "review",
+      execution_id: "review",
+      sequence: 1,
+      timestamp: "2026-12-02T00:00:00Z",
+      generation: 0,
+      phase: "analyze",
+      lifecycle: "completed",
+      outcome: "needs_review",
+      failure_reason:
+        "Executable objectives verified; remaining findings require review",
+    },
+    {
+      schema_version: 1,
+      run_id: "run",
+      event_id: "failed",
+      execution_id: "failed",
+      sequence: 2,
+      timestamp: "2026-12-02T00:00:01Z",
+      generation: 0,
+      phase: "plan",
+      lifecycle: "failed",
+    },
+  ]);
+  render(
+    <WorkflowGraph
+      topology={{
+        kind: "modernization",
+        version: "1",
+        historical: true,
+        nodes: [
+          { id: "analyze", label: "Analyze" },
+          { id: "plan", label: "Plan" },
+        ],
+        edges: [],
+      }}
+      state={state}
+      selected={null}
+      onSelect={() => {}}
+      childrenByNode={{}}
+    />,
+  );
+  expect(
+    screen
+      .getByText("Completed with findings")
+      .closest(".status-completed-with-findings"),
+  ).toBeTruthy();
+  expect(
+    screen.getByText("Execution failed").closest(".status-failed"),
+  ).toBeTruthy();
+});
