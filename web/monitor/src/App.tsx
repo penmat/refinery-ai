@@ -41,6 +41,7 @@ import { WorkflowGraph } from "./WorkflowGraph";
 
 export default function App() {
   const [runs, setRuns] = useState<Run[]>([]);
+  const [projectName, setProjectName] = useState<string | null>(null);
   const [selectedRun, setSelectedRun] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [state, setState] = useState<State>(emptyState);
@@ -68,6 +69,7 @@ export default function App() {
         const data = await listRuns(controller.signal);
         if (controller.signal.aborted) return;
         setRuns(data.runs);
+        setProjectName(data.project_name || null);
         setDiscoveryErrors(data.diagnostics);
         setSelectedRun((id) => id ?? data.runs[0]?.run_id ?? null);
       } catch (e) {
@@ -371,6 +373,7 @@ export default function App() {
                         : "MIGRATION"}
                   </span>
                   <h2>
+                    {projectName && `${projectName} · `}
                     {current?.profile ??
                       (current?.kind === "modernization"
                         ? "Modernization execution"

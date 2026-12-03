@@ -295,7 +295,11 @@ p {
   letter-spacing: 1.4px;
   color: #8b967c;
 }
+.run-heading > div:first-child {
+  min-width: 0;
+}
 .run-heading h2 {
+  overflow-wrap: anywhere;
   font-size: 19px;
   font-weight: 550;
   letter-spacing: -0.4px;

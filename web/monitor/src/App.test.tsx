@@ -661,3 +661,52 @@ it("opens the original report when an older review activity is selected", async 
   fireEvent.click(within(details).getByRole("link", { name: "View findings" }));
   expect(await screen.findByText("Earlier unresolved issue")).toBeTruthy();
 });
+
+it("identifies the repository before the selected run's mode and Java target", async () => {
+  const run: Run = {
+    run_id: "a".repeat(32),
+    profile: "full · Java 21",
+    kind: "modernization",
+    parent_run_id: null,
+    parent_execution_id: null,
+    status: "unknown",
+    first_seen: null,
+    last_seen: null,
+    event_count: 0,
+    diagnostics: [],
+  };
+  const snapshot: Snapshot = {
+    run,
+    events: [],
+    cursor: 0,
+    diagnostics: [],
+    topology: {
+      kind: "modernization",
+      version: "1",
+      historical: true,
+      nodes: [],
+      edges: [],
+    },
+  };
+  vi.stubGlobal("EventSource", Stream);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () =>
+        path === "/api/runs"
+          ? {
+              project_name: "spring-petclinic-rest",
+              runs: [run],
+              diagnostics: [],
+            }
+          : snapshot,
+    })),
+  );
+  render(<App />);
+  expect(
+    await screen.findByRole("heading", {
+      name: "spring-petclinic-rest · full · Java 21",
+    }),
+  ).toBeTruthy();
+});
