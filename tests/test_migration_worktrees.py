@@ -2,6 +2,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from refinery_ai.migrations.worktrees import GitWorktreeManager
 from refinery_ai.models import RecipeRecommendation, VerificationResult
 
@@ -66,9 +68,7 @@ def test_worktrees_chain_green_checkpoint_and_rollback_only_failed_step(
     )
 
     assert checkpoint != starting
-    assert git(first.path, "log", "-1", "--format=%s").strip() == (
-        "Refinery: Java 8 → Java 11"
-    )
+    assert git(first.path, "log", "-1", "--format=%s").strip() == ("Refinery: Java 8 → Java 11")
     assert "migration one" in git(tmp_path, "show", f"{checkpoint}:app.txt")
     assert first.path.is_dir()
 
@@ -77,7 +77,7 @@ def test_worktrees_chain_green_checkpoint_and_rollback_only_failed_step(
     (second.path / "app.txt").write_text("broken migration two\n")
     reports = second.path / "target/surefire-reports"
     reports.mkdir(parents=True)
-    (reports / "TEST-example.xml").write_text("<testsuite failures=\"1\"/>\n")
+    (reports / "TEST-example.xml").write_text('<testsuite failures="1"/>\n')
     generated = second.path / "build/generated.txt"
     generated.parent.mkdir(parents=True)
     generated.write_text("generated output\n")
@@ -150,9 +150,7 @@ def test_checkpoint_preserves_patch_with_legacy_encoded_bytes(tmp_path: Path) ->
     manager = GitWorktreeManager(tmp_path, Path(".refinery"), "run1", "plan1")
     starting = manager.start()
     workspace = manager.create_step(1, starting)
-    (workspace.path / "application.properties").write_text(
-        "name=José\n", encoding="utf-8"
-    )
+    (workspace.path / "application.properties").write_text("name=José\n", encoding="utf-8")
 
     checkpoint = manager.checkpoint(
         workspace,
@@ -167,3 +165,126 @@ def test_checkpoint_preserves_patch_with_legacy_encoded_bytes(tmp_path: Path) ->
     patch = (workspace.artifact_directory / "changes.patch").read_bytes()
     assert b"Jos\xe9" in patch
     assert "José".encode() in patch
+
+
+@pytest.mark.parametrize(
+    ("recipe", "options", "title", "subject"),
+    [
+        (
+            "refinery.UpgradeSpringBoot",
+            {
+                "groupId": "org.springframework.boot",
+                "artifactId": "spring-boot-starter-parent",
+                "newVersion": "3.5.16",
+                "migrateJakarta": True,
+            },
+            "Upgrade Spring Boot",
+            "Upgrade Spring Boot to 3.5.16",
+        ),
+        (
+            "refinery.PrepareJavaFramework",
+            {
+                "groupId": "org.springframework.boot",
+                "artifactId": "spring-boot-dependencies",
+                "newVersion": "2.7.18",
+                "migrateJakarta": False,
+            },
+            "Prepare Java Framework",
+            "Prepare Java framework with Spring Boot 2.7.18",
+        ),
+        (
+            "refinery.UpgradeBootFamily",
+            {"property": "tomcat.version", "newVersion": "10.1.42"},
+            "Upgrade Boot Family",
+            "Upgrade Boot-managed tomcat.version to 10.1.42",
+        ),
+        (
+            "refinery.UpgradeBootFamily",
+            {"property": "netty.version", "newVersion": "4.1.121.Final"},
+            None,
+            "Upgrade Boot-managed netty.version to 4.1.121.Final",
+        ),
+        (
+            "org.openrewrite.maven.UpgradeDependencyVersion",
+            {"groupId": "com.google.guava", "artifactId": "guava", "newVersion": "33.4.8-jre"},
+            "Upgrade Dependency Version",
+            "Upgrade dependency com.google.guava:guava to 33.4.8-jre",
+        ),
+        (
+            "org.openrewrite.gradle.UpgradeDependencyVersion",
+            {"groupId": "com.google.guava", "artifactId": "guava", "newVersion": "33.4.8-jre"},
+            None,
+            "Upgrade dependency com.google.guava:guava to 33.4.8-jre",
+        ),
+        (
+            "org.openrewrite.maven.UpgradePluginVersion",
+            {
+                "groupId": "org.apache.maven.plugins",
+                "artifactId": "maven-compiler-plugin",
+                "newVersion": "3.14.0",
+            },
+            "Upgrade Plugin Version",
+            "Upgrade Maven plugin org.apache.maven.plugins:maven-compiler-plugin to 3.14.0",
+        ),
+        (
+            "org.openrewrite.maven.UpgradeParentVersion",
+            {"groupId": "com.example", "artifactId": "parent", "newVersion": "2.0.0"},
+            None,
+            "Upgrade Maven parent com.example:parent to 2.0.0",
+        ),
+        (
+            "refinery.RelocateMySql",
+            {"newVersion": "8.4.0"},
+            "Relocate My Sql",
+            "Relocate MySQL to com.mysql:mysql-connector-j 8.4.0",
+        ),
+        ("recipe.one", {}, None, "one"),
+        ("refinery.UpgradeBootFamily", {}, "Upgrade Boot Family", "Upgrade Boot Family"),
+        ("refinery.UpgradeSpringBoot", {}, "Upgrade Spring Boot", "Upgrade Spring Boot"),
+        ("recipe.one", {}, "Java 8 → Java 11", "Java 8 → Java 11"),
+        ("recipe.one", {}, "Custom\n  title", "Custom title"),
+        (
+            "org.openrewrite.java.UseStaticImport",
+            {"methodPattern": "org.mockito.Mockito mock(..)"},
+            "Use Static Import",
+            "Use Static Import",
+        ),
+    ],
+)
+def test_checkpoint_history_identifies_upgrade_target(
+    tmp_path: Path,
+    recipe: str,
+    options: dict[str, str | int | bool],
+    title: str | None,
+    subject: str,
+) -> None:
+    initialize(tmp_path)
+    manager = GitWorktreeManager(tmp_path, Path(".refinery"), "run1", "plan1")
+    workspace = manager.create_step(1, manager.start())
+    (workspace.path / "app.txt").write_text("upgraded\n")
+    step = recommendation(recipe).model_copy(update={"options": options})
+
+    checkpoint = manager.checkpoint(workspace, 1, step, result(), result(), title)
+
+    assert git(tmp_path, "log", "-1", "--format=%s", checkpoint).strip() == f"Refinery: {subject}"
+    body = git(tmp_path, "log", "-1", "--format=%b", checkpoint)
+    assert f"Recipe: {recipe}" in body
+    assert "Test recipe." in body
+    for key, value in options.items():
+        assert f"{key}: {str(value).lower() if isinstance(value, bool) else value}" in body
+
+
+def test_checkpoint_without_changes_preserves_existing_revision(tmp_path: Path) -> None:
+    initialize(tmp_path)
+    manager = GitWorktreeManager(tmp_path, Path(".refinery"), "run1", "plan1")
+    starting = manager.start()
+    workspace = manager.create_step(1, starting)
+    step = recommendation("refinery.UpgradeBootFamily").model_copy(
+        update={"options": {"property": "tomcat.version", "newVersion": "10.1.42"}}
+    )
+
+    assert (
+        manager.checkpoint(workspace, 1, step, result(), result(), "Upgrade Boot Family")
+        == starting
+    )
+    assert git(workspace.path, "rev-parse", "HEAD").strip() == starting

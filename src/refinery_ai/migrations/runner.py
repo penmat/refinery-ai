@@ -11,8 +11,8 @@ from refinery_ai.jdks import (
 from refinery_ai.migrations.contracts import MigrationTypeRunner
 from refinery_ai.migrations.events import MigrationEvent
 from refinery_ai.migrations.execution_state import MigrationPolicy
+from refinery_ai.migrations.labels import migration_display_name as migration_display_name
 from refinery_ai.migrations.maven_property import (
-    SET_SPRING_BOOT_VERSION_PREFIX,
     MavenPropertyMigrationRunner,
 )
 from refinery_ai.migrations.openrewrite import OpenRewriteMigrationRunner
@@ -21,11 +21,9 @@ from refinery_ai.migrations.repair import (
     MigrationRepairStage,
 )
 from refinery_ai.migrations.spring_properties import (
-    DEFER_DATASOURCE_INITIALIZATION_RECIPE,
     SpringPropertiesMigrationRunner,
 )
 from refinery_ai.migrations.utf8 import (
-    UTF8_APPLICATION_PROPERTIES_RECIPE,
     Utf8PropertiesMigrationRunner,
 )
 from refinery_ai.migrations.worktrees import GitWorktreeManager
@@ -171,24 +169,3 @@ class MigrationRunner:
         if major not in self._jdk_environments:
             self._jdk_environments[major] = self.jdk_resolver.environment(major) or {}
         return self._jdk_environments[major]
-
-
-def migration_display_name(recipe: str) -> str:
-    """Turn a fully qualified recipe class into a concise progress label."""
-
-    if recipe == UTF8_APPLICATION_PROPERTIES_RECIPE:
-        return "Convert application properties to UTF-8"
-    if recipe == DEFER_DATASOURCE_INITIALIZATION_RECIPE:
-        return "Defer datasource initialization"
-    if recipe.startswith(SET_SPRING_BOOT_VERSION_PREFIX):
-        version = recipe.removeprefix(SET_SPRING_BOOT_VERSION_PREFIX)
-        return f"Set Spring Boot version to {version}"
-    name = recipe.rsplit(".", maxsplit=1)[-1]
-    java_upgrade = re.fullmatch(r"Java(\d+)(?:to|To)Java(\d+)", name)
-    if java_upgrade:
-        return f"Java {java_upgrade.group(1)} → Java {java_upgrade.group(2)}"
-    upgrade = re.fullmatch(r"UpgradeToJava(\d+)", name)
-    if upgrade:
-        return f"Upgrade to Java {upgrade.group(1)}"
-    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", name)
-    return words.replace(" To ", " → ")

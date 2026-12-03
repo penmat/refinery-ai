@@ -328,7 +328,7 @@ def run_modernization_graph(
                     batch = MigrationPlanStore(
                         runner.repository, runner.settings.state_directory
                     ).load(update["child"])
-                    migrations = describe_migrations(step.recipe for step in batch.steps)
+                    migrations = describe_migrations(batch.steps)
                 evidence = update.get("evidence")
                 analysis = (
                     AnalysisSummary.from_snapshot(

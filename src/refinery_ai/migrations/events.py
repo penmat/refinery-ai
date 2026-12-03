@@ -125,12 +125,11 @@ class MigrationReporter:
         stage: str | None = None,
         initial_test_coverage: InitialTestCoverage | None = None,
     ) -> MigrationEvent:
-        recipe = (
-            state.plan.steps[state.index - 1].recipe
-            if 0 < state.index <= len(state.plan.steps)
-            else None
+        step = (
+            state.plan.steps[state.index - 1] if 0 < state.index <= len(state.plan.steps) else None
         )
-        from refinery_ai.migrations.runner import migration_display_name
+        recipe = step.recipe if step else None
+        from refinery_ai.migrations.labels import migration_display_name
         from refinery_ai.monitor.migration_details import describe_migrations
         from refinery_ai.monitor.recording import current_invocation
 
@@ -154,8 +153,8 @@ class MigrationReporter:
             step=state.index if recipe is not None else None,
             recipe=recipe,
             migration_name=(
-                migration_display_name(recipe)
-                if recipe
+                migration_display_name(step)
+                if step
                 and phase
                 in (
                     "prepare_step",
@@ -171,7 +170,7 @@ class MigrationReporter:
             ),
             total_steps=len(state.plan.steps),
             migrations=(
-                describe_migrations(step.recipe for step in state.plan.steps)
+                describe_migrations(state.plan.steps)
                 if phase in ("prepare_run", "recover_run")
                 else None
             ),
