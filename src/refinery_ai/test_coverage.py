@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import re
+import time
 import xml.etree.ElementTree as ET
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,7 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from refinery_ai.models import BuildSystem, DiscoverySnapshot
+from refinery_ai.models import BuildSystem, DiscoverySnapshot, VerificationResult
 
 JACOCO_VERSION = "0.8.15"
 JACOCO_PLUGIN = f"org.jacoco:jacoco-maven-plugin:{JACOCO_VERSION}"
@@ -32,7 +35,9 @@ class CoverageInvocation:
 def prepare_coverage(
     snapshot: DiscoverySnapshot, command: list[str]
 ) -> Iterator[CoverageInvocation]:
-    executable = Path(command[1] if command and command[0] == "sh" else command[0]).name
+    if not command or (command[0] == "sh" and len(command) < 2):
+        raise CoverageUnavailable("No supported test command was supplied.")
+    executable = Path(command[1] if command[0] == "sh" else command[0]).name
     if "test" not in command or any("skip" in arg.lower() for arg in command):
         raise CoverageUnavailable("Coverage requires an enabled test command.")
     if snapshot.build_system == BuildSystem.MAVEN and executable in {"mvn", "mvnw"}:
@@ -82,6 +87,81 @@ class InitialTestCoverage(BaseModel):
 
 def unavailable(reason: str) -> InitialTestCoverage:
     return InitialTestCoverage(status="unavailable", reason=reason)
+
+
+class InitialCoverageStore:
+    """A durable claim shared by all child migrations of a top-level run."""
+
+    def __init__(self, state_root: Path, run_id: str) -> None:
+        if re.fullmatch(r"[a-f0-9]{32}", run_id) is None:
+            raise ValueError("Invalid coverage run ID")
+        self.state_root = state_root
+        self.relative = f"initial-test-coverage/{run_id}.json"
+
+    def path(self) -> Path:
+        from refinery_ai.migrations.run_store import safe_owned_path
+
+        return safe_owned_path(self.state_root, self.relative)
+
+    def claim(self) -> bool:
+        path = self.path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with path.open("x") as output:
+                output.write(
+                    unavailable("Initial coverage collection did not finish.").model_dump_json()
+                )
+                output.flush()
+                os.fsync(output.fileno())
+        except FileExistsError:
+            return False
+        if os.name == "posix":
+            descriptor = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        return True
+
+    def load(self) -> InitialTestCoverage:
+        try:
+            return InitialTestCoverage.model_validate_json(self.path().read_text())
+        except (OSError, ValueError):
+            # A torn claim still consumes the attempt; never rerun instrumentation.
+            return unavailable("The initial coverage record is unavailable or incomplete.")
+
+    def save(self, result: InitialTestCoverage) -> None:
+        from refinery_ai.migrations.run_store import atomic_json, safe_owned_path
+
+        safe_owned_path(self.state_root, self.relative + ".tmp")
+        atomic_json(self.path(), result)
+
+
+def run_initial_coverage(
+    snapshot: DiscoverySnapshot,
+    command: list[str],
+    run: Callable[[list[str]], VerificationResult],
+) -> tuple[VerificationResult, InitialTestCoverage]:
+    if not any(module.java_files for module in snapshot.modules):
+        return run(command), unavailable("No Java source modules were found for coverage.")
+    try:
+        with prepare_coverage(snapshot, command) as invocation:
+            started = time.time_ns()
+            result = run(invocation.command)
+            if not result.green:
+                # Instrumentation must not turn a healthy baseline into a failed
+                # migration. This retry uses only the original, uninstrumented command.
+                return run(command), unavailable("The initial test run with coverage failed.")
+            if invocation.report_command is not None:
+                try:
+                    reported = run(invocation.report_command)
+                except (OSError, RuntimeError):
+                    return result, unavailable("The coverage report could not be generated.")
+                if not reported.green:
+                    return result, unavailable("The coverage report could not be generated.")
+            return result, collect_coverage(snapshot, started)
+    except (CoverageUnavailable, OSError) as error:
+        return run(command), unavailable(str(error))
 
 
 def _confined(root: Path, relative: Path) -> Path:

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from refinery_ai.assessment.models import Assessment, Category, Deduction
 from refinery_ai.models import DiscoverySnapshot
+from refinery_ai.test_coverage import InitialTestCoverage
 
 
 class TopologyNode(BaseModel):
@@ -105,6 +106,7 @@ class MonitorEvent(BaseModel):
     outcome: str | None = None
     apply: bool | None = None
     analysis: AnalysisSummary | None = None
+    initial_test_coverage: InitialTestCoverage | None = None
     failure_reason: str | None = None
     model: str | None = None
     estimated_cost_usd: float | None = None
@@ -157,6 +159,7 @@ class RunSummary(BaseModel):
     parent_run_id: str | None = None
     parent_execution_id: str | None = None
     status: str = "unknown"
+    initial_test_coverage: InitialTestCoverage | None = None
     first_seen: str | None = None
     last_seen: str | None = None
     event_count: int = 0

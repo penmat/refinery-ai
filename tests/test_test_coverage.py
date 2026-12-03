@@ -142,3 +142,134 @@ def test_custom_or_skipped_test_commands_are_explicitly_unsupported(tmp_path, co
 
     with pytest.raises(CoverageUnavailable), prepare_coverage(snapshot(tmp_path, "."), command):
         pytest.fail("Unsupported command accepted")
+
+
+def coverage_context(root, verifier, *, run_id="a" * 32, parent_id="b" * 32):
+    from test_migration_events import state
+
+    from refinery_ai.migrations.events import MigrationReporter
+    from refinery_ai.migrations.execution_context import MigrationExecutionContext
+    from refinery_ai.migrations.execution_state import MigrationRequest
+    from refinery_ai.migrations.run_store import MigrationRunStore
+    from refinery_ai.migrations.runner import MigrationRunner
+    from refinery_ai.monitor.recording import InvocationContext
+    from refinery_ai.planning_artifacts import MigrationPlanStore
+
+    value = state(root).model_copy(update={"run_id": run_id})
+    value.plan.snapshot = snapshot(root, ".")
+    store = MigrationRunStore(root, Path(".refinery"), run_id)
+    runner = MigrationRunner(MigrationPlanStore(root), build_verifier=verifier)
+    ctx = MigrationExecutionContext(runner, MigrationRequest(apply=True), store)
+    ctx.reporter = MigrationReporter(
+        store.journal, None, parent=InvocationContext(parent_id, "parent-execution")
+    )
+    return ctx, value
+
+
+def test_baseline_collects_once_across_attempts_children_and_reconstructed_context(tmp_path):
+    from refinery_ai.migrations.baseline import _build
+    from refinery_ai.models import VerificationResult
+    from refinery_ai.monitor.journals import JournalCatalog
+
+    commands = []
+
+    def verifier(repository, command, **kwargs):
+        commands.append(command)
+        if any(arg.endswith(":report") for arg in command):
+            report(repository)
+        return VerificationResult(command=command, exit_code=0, duration_seconds=0)
+
+    plain = ["mvn", "clean", "test"]
+    ctx, value = coverage_context(tmp_path, verifier)
+    try:
+        assert _build(ctx, value, tmp_path, plain, 8).green
+        assert _build(ctx, value, tmp_path, plain, 11).green
+    finally:
+        ctx.reporter.close()
+    # A later child or a reconstructed/resumed execution shares its parent's claim.
+    ctx, value = coverage_context(tmp_path, verifier, run_id="c" * 32)
+    try:
+        assert _build(ctx, value, tmp_path, plain, 17).green
+    finally:
+        ctx.reporter.close()
+    assert sum(any(a.endswith(":prepare-agent") for a in c) for c in commands) == 1
+    assert commands[-2:] == [plain, plain]
+    run = JournalCatalog(tmp_path, Path(".refinery")).snapshot("a" * 32)
+    assert run.run.initial_test_coverage.line_percent == 62
+    assert run.run.initial_test_coverage.branch_percent == 38
+
+
+@pytest.mark.parametrize("failure", ["tool", "test", "report", "interrupt", "unsupported"])
+def test_failed_coverage_is_explicit_and_never_reinstrumented(tmp_path, failure):
+    from refinery_ai.migrations.baseline import _build
+    from refinery_ai.models import VerificationResult
+    from refinery_ai.monitor.journals import JournalCatalog
+
+    commands = []
+
+    def verifier(repository, command, **kwargs):
+        commands.append(command)
+        if any(a.endswith(":prepare-agent") for a in command):
+            if failure == "interrupt":
+                raise KeyboardInterrupt()
+            if failure in {"tool", "test"}:
+                return VerificationResult(command=command, exit_code=1, duration_seconds=0)
+        code = 1 if failure == "test" or any(a.endswith(":report") for a in command) else 0
+        return VerificationResult(command=command, exit_code=code, duration_seconds=0)
+
+    plain = ["custom", "test"] if failure == "unsupported" else ["mvn", "clean", "test"]
+    ctx, value = coverage_context(tmp_path, verifier)
+    try:
+        if failure == "interrupt":
+            with pytest.raises(KeyboardInterrupt):
+                _build(ctx, value, tmp_path, plain, 8)
+        else:
+            result = _build(ctx, value, tmp_path, plain, 8)
+            assert result.green == (failure != "test")
+    finally:
+        ctx.reporter.close()
+    ctx, value = coverage_context(tmp_path, verifier)
+    try:
+        _build(ctx, value, tmp_path, plain, 11)
+    finally:
+        ctx.reporter.close()
+    instrumented = [c for c in commands if any(a.endswith(":prepare-agent") for a in c)]
+    assert len(instrumented) == (0 if failure == "unsupported" else 1)
+    assert commands[-1] == plain
+    run = JournalCatalog(tmp_path, Path(".refinery")).snapshot("a" * 32)
+    assert run.run.initial_test_coverage.status == "unavailable"
+    assert run.run.initial_test_coverage.line_percent is None
+    assert run.run.initial_test_coverage.reason
+
+
+def test_torn_claim_consumes_attempt_but_new_parent_gets_its_own_attempt(tmp_path):
+    from refinery_ai.test_coverage import InitialCoverageStore
+
+    store = InitialCoverageStore(tmp_path, "a" * 32)
+    assert store.claim()
+    store.path().write_text('{"status":')
+    resumed = InitialCoverageStore(tmp_path, "a" * 32)
+    assert not resumed.claim()
+    assert resumed.load().status == "unavailable"
+    assert InitialCoverageStore(tmp_path, "b" * 32).claim()
+
+
+def test_coverage_record_write_failure_does_not_fail_green_tests(tmp_path, monkeypatch):
+    from refinery_ai.migrations.baseline import _build
+    from refinery_ai.models import VerificationResult
+    from refinery_ai.test_coverage import InitialCoverageStore
+
+    def verifier(repository, command, **kwargs):
+        if any(arg.endswith(":report") for arg in command):
+            report(repository)
+        return VerificationResult(command=command, exit_code=0, duration_seconds=0)
+
+    def fail_save(self, result):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(InitialCoverageStore, "save", fail_save)
+    ctx, value = coverage_context(tmp_path, verifier)
+    try:
+        assert _build(ctx, value, tmp_path, ["mvn", "clean", "test"], 8).green
+    finally:
+        ctx.reporter.close()

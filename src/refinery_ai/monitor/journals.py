@@ -257,6 +257,10 @@ class JournalCatalog:
         usage = [e for e in events if e.lifecycle == "usage"]
         costs = [e.estimated_cost_usd for e in usage if e.estimated_cost_usd is not None]
         summary = RunSummary(
+            initial_test_coverage=next(
+                (e.initial_test_coverage for e in reversed(events) if e.initial_test_coverage),
+                None,
+            ),
             execution_history=migration_history(events) if kind == "migration" else [],
             estimated_cost_usd=sum(costs) if costs else None,
             unpriced_usage=len(usage) - len(costs),

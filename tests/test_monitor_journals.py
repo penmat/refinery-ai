@@ -16,6 +16,24 @@ def journal(root):
     return path
 
 
+def test_initial_coverage_round_trips_and_old_journals_remain_readable(tmp_path):
+    from refinery_ai.test_coverage import InitialTestCoverage
+
+    path = journal(tmp_path)
+    catalog = JournalCatalog(tmp_path, Path(".refinery"))
+    assert catalog.snapshot("a" * 32).run.initial_test_coverage is None
+    reporter = MigrationReporter(path, None)
+    reading = InitialTestCoverage(status="available", line_percent=62, branch_percent=38)
+    reporter.emit(
+        "baseline_build", "completed", state(tmp_path), "baseline", initial_test_coverage=reading
+    )
+    reporter.emit("verify_candidate", "completed", state(tmp_path), "later")
+    reporter.close()
+    replay = catalog.snapshot("a" * 32)
+    assert replay.run.initial_test_coverage == reading
+    assert replay.events[1].initial_test_coverage == reading
+
+
 def test_partial_append_and_replay_have_identical_sequences(tmp_path):
     path = journal(tmp_path)
     data = json.loads(path.read_text())

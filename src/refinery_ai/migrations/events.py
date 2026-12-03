@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from refinery_ai.migrations.execution_state import MigrationExecutionState
 from refinery_ai.monitor.models import PlannedMigration
+from refinery_ai.test_coverage import InitialTestCoverage
 
 
 class MigrationEvent(BaseModel):
@@ -31,6 +32,7 @@ class MigrationEvent(BaseModel):
     phase: str
     lifecycle: Literal["started", "completed", "failed", "cancelled", "interrupted", "usage"]
     generation: int
+    initial_test_coverage: InitialTestCoverage | None = None
     apply: bool | None = None
     step: int | None = None
     recipe: str | None = None
@@ -121,6 +123,7 @@ class MigrationReporter:
         output_tokens: int | None = None,
         checkpoint: str | None = None,
         stage: str | None = None,
+        initial_test_coverage: InitialTestCoverage | None = None,
     ) -> MigrationEvent:
         recipe = (
             state.plan.steps[state.index - 1].recipe
@@ -133,6 +136,7 @@ class MigrationReporter:
 
         parent = self.parent or current_invocation.get()
         event = MigrationEvent(
+            initial_test_coverage=initial_test_coverage,
             parent_run_id=parent.run_id if parent else None,
             parent_execution_id=parent.execution_id if parent else None,
             run_id=state.run_id,

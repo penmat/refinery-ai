@@ -14,6 +14,13 @@ from refinery_ai.migrations.execution_state import (
 )
 from refinery_ai.migrations.worktrees import GitWorktreeManager
 from refinery_ai.models import VerificationResult
+from refinery_ai.monitor.recording import current_invocation
+from refinery_ai.test_coverage import (
+    InitialCoverageStore,
+    InitialTestCoverage,
+    run_initial_coverage,
+    unavailable,
+)
 
 
 def prepare_run(ctx: MigrationExecutionContext, state: MigrationExecutionState) -> None:
@@ -80,16 +87,55 @@ def _build(
     metadata = state.model_copy(update={"current_java": java})
     execution = uuid4().hex
     started = time.monotonic()
+    coverage = None
+    coverage_store = None
+    claimed = False
+    if ctx.store is not None:
+        parent = (ctx.reporter.parent if ctx.reporter else None) or current_invocation.get()
+        historical_parent = (
+            next((e.parent_run_id for e in ctx.reporter.history if e.parent_run_id), None)
+            if ctx.reporter
+            else None
+        )
+        scope = parent.run_id if parent else historical_parent or state.run_id
+        try:
+            coverage_store = InitialCoverageStore(ctx.store.state_root, scope)
+            claimed = coverage_store.claim()
+            coverage = (
+                InitialTestCoverage(status="pending", reason="Collecting initial test coverage.")
+                if claimed
+                else coverage_store.load()
+            )
+        except (OSError, ValueError):
+            coverage_store = None
+            claimed = False
+            coverage = unavailable("Initial coverage could not be recorded safely.")
     if ctx.reporter is not None:
-        ctx.reporter.emit("baseline_build", "started", metadata, execution)
-    try:
-        result = ctx.runner.build_verifier(
+        ctx.reporter.emit(
+            "baseline_build", "started", metadata, execution, initial_test_coverage=coverage
+        )
+
+    def run(build_command: list[str]) -> VerificationResult:
+        return ctx.runner.build_verifier(
             repository,
-            command,
+            build_command,
             timeout=ctx.runner.timeout,
             output_limit=ctx.runner.output_limit,
             environment=ctx.environment(java),
         )
+
+    try:
+        if claimed:
+            result, coverage = run_initial_coverage(
+                state.plan.snapshot.model_copy(update={"repository": repository}), command, run
+            )
+            assert coverage_store is not None
+            try:
+                coverage_store.save(coverage)
+            except (OSError, ValueError):
+                coverage = unavailable("The initial coverage result could not be saved.")
+        else:
+            result = run(command)
         if ctx.reporter is not None:
             ctx.reporter.emit(
                 "baseline_build",
@@ -98,9 +144,15 @@ def _build(
                 execution,
                 duration=time.monotonic() - started,
                 outcome="verification_passed" if result.green else "verification_failed",
+                initial_test_coverage=coverage,
             )
         return result
     except BaseException as error:
+        if claimed:
+            coverage = unavailable("Initial coverage collection was interrupted or failed.")
+            if coverage_store is not None:
+                with contextlib.suppress(OSError, ValueError):
+                    coverage_store.save(coverage)
         if ctx.reporter is not None:
             with contextlib.suppress(Exception):
                 ctx.reporter.emit(
@@ -108,6 +160,7 @@ def _build(
                     "cancelled" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "failed",
                     metadata,
                     execution,
+                    initial_test_coverage=coverage,
                 )
         raise
 
