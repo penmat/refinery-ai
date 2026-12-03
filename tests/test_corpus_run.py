@@ -1,9 +1,11 @@
+import json
 import threading
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import pytest
 from typer.testing import CliRunner
 
 from refinery_ai.cli import app
@@ -500,3 +502,166 @@ def test_corpus_omitted_permissions_do_not_become_explicit_in_child(tmp_path, mo
     monkeypatch.setattr(CorpusRunner, "_profile_state", lambda *args: (1, True))
     CorpusRunner(corpus, tmp_path / "out", profile="test").run([corpus.projects[1]])
     assert "--coding-agent-permissions" not in commands[-1]
+
+
+@pytest.mark.parametrize("mode", ["full", "minimal", "recommended", None])
+def test_run_corpus_dispatches_modernization_and_records_target(
+    tmp_path: Path, monkeypatch: Any, mode: str | None
+) -> None:
+    corpus_path = _corpus(tmp_path / "corpus.yaml")
+    output = tmp_path / "output"
+    commands: list[list[str]] = []
+
+    def execute(command: list[str], log: Any, *, timeout: int) -> tuple[int, None]:
+        commands.append(command)
+        if "run" in command:
+            assert timeout == 300
+        return 0, None
+
+    monkeypatch.setattr(CorpusRunner, "_execute", staticmethod(execute))
+    monkeypatch.setattr(CorpusRunner, "_revision", staticmethod(lambda repository: "abc123"))
+    arguments = [
+        "run-corpus",
+        str(corpus_path),
+        "--target-java",
+        "21",
+        "--project",
+        "first",
+        "--include-test-configuration-needed",
+        "--output-directory",
+        str(output),
+        "--max-cycles",
+        "7",
+        "--project-timeout",
+        "300",
+        "--jobs",
+        "2",
+        "--repair-backend",
+        "codex",
+        "--coding-agent-model",
+        "test-model",
+        "--coding-agent-permissions",
+        "inherit",
+        "--no-ai-patching",
+    ]
+    if mode is not None:
+        arguments.extend(["--mode", mode])
+
+    result = CliRunner().invoke(app, arguments)
+
+    assert result.exit_code == 0, result.output
+    assert len(commands) == 3  # clone, pinned ref checkout, modernization
+    assert commands[1][-2:] == ["--quiet", "v2.6.2"]
+    command = commands[-1]
+    assert "--profile" not in command
+    assert "--apply" in command
+    for flag, value in [
+        ("--mode", mode or "recommended"),
+        ("--target-java", "21"),
+        ("--repository", str(output / "repositories" / "first")),
+        ("--max-cycles", "7"),
+        ("--repair-backend", "codex"),
+        ("--coding-agent-model", "test-model"),
+        ("--coding-agent-permissions", "inherit"),
+        ("--repair-mode", "disabled"),
+    ]:
+        assert command[command.index(flag) + 1] == value
+    summary = json.loads((output / "summary.json").read_text())
+    assert summary["mode"] == (mode or "recommended")
+    assert summary["target_java"] == 21
+    assert summary["profile"] is None
+    assert summary["profiles"] == []
+    assert summary["jobs"] == 2
+    assert len(summary["projects"]) == 1
+    project = summary["projects"][0]
+    assert project["id"] == "first"
+    assert project["status"] == "completed"
+    assert project["result_revision"] == "abc123"
+    assert project["profile_stages"] == []
+    assert project["profile_completed"] is None
+    assert project["profile_cycles"] is None
+    assert "Java 21" in result.output
+
+
+@pytest.mark.parametrize(
+    ("arguments", "message"),
+    [
+        (["--mode", "full"], "requires --target-java"),
+        (["--mode", "unknown", "--target-java", "21"], "Invalid value"),
+        (["--target-java", "7"], "Invalid value"),
+        (["--target-java", "21", "--profile", "spring-boot-3.5-java-21"], "conflicts"),
+        (
+            ["--mode", "full", "--target-java", "21", "--profile", "spring-boot-3.5-java-21"],
+            "conflicts",
+        ),
+        (["--mode", "full", "--profile", "spring-boot-3.5-java-21"], "conflicts"),
+    ],
+)
+def test_run_corpus_rejects_invalid_modernization_before_cloning(
+    tmp_path: Path, monkeypatch: Any, arguments: list[str], message: str
+) -> None:
+    corpus_path = _corpus(tmp_path / "corpus.yaml")
+    commands: list[list[str]] = []
+    monkeypatch.setattr(
+        CorpusRunner,
+        "_execute",
+        staticmethod(lambda command, log, **kwargs: (commands.append(command) or 0, None)),
+    )
+
+    result = CliRunner().invoke(app, ["run-corpus", str(corpus_path), *arguments])
+
+    assert result.exit_code == 2
+    assert message in result.output
+    assert commands == []
+
+
+@pytest.mark.parametrize(("exit_code", "status"), [(1, "failed"), (None, "timed-out")])
+def test_run_corpus_records_unsuccessful_modernization_for_retry(
+    tmp_path: Path, monkeypatch: Any, exit_code: int | None, status: str
+) -> None:
+    corpus_path = _corpus(tmp_path / "corpus.yaml")
+    output = tmp_path / "output"
+
+    def execute(command: list[str], log: Any, *, timeout: int) -> tuple[int | None, str | None]:
+        return (exit_code, "conversion did not complete") if "run" in command else (0, None)
+
+    monkeypatch.setattr(CorpusRunner, "_execute", staticmethod(execute))
+    monkeypatch.setattr(CorpusRunner, "_revision", staticmethod(lambda repository: "abc123"))
+    result = CliRunner().invoke(
+        app,
+        [
+            "run-corpus",
+            str(corpus_path),
+            "--mode",
+            "full",
+            "--target-java",
+            "21",
+            "--output-directory",
+            str(output),
+        ],
+    )
+
+    assert result.exit_code == 1, result.output
+    project = json.loads((output / "summary.json").read_text())["projects"][0]
+    assert project["status"] == status
+    assert project["exit_code"] == exit_code
+    assert project["error"] == "conversion did not complete"
+    assert load_failed_project_ids(output) == frozenset({"second"})
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"mode": "full"},
+        {"mode": "unknown", "target_java": 21},
+        {"target_java": 7},
+        {"target_java": 21, "profile": "profile"},
+        {"mode": "full", "target_java": 21, "profiles": ["profile"]},
+    ],
+)
+def test_corpus_runner_rejects_invalid_target_options(
+    tmp_path: Path, options: dict[str, Any]
+) -> None:
+    corpus = load_corpus(_corpus(tmp_path / "corpus.yaml"))
+    with pytest.raises(ValueError):
+        CorpusRunner(corpus, tmp_path / "output", **options)

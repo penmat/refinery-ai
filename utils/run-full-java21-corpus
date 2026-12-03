@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Run the known-good regression corpus through full modernization to Java 21.
+# Invoke from the repository root; extra arguments select projects or repair options.
+uv run refinery run-corpus \
+  evals/corpora/refinery-java8-spring-boot-test-corpus.yaml \
+  --baseline-tests-only \
+  --mode full \
+  --target-java 21 \
+  --jobs 3 \
+  "$@"

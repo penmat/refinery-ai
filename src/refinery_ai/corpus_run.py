@@ -1,4 +1,4 @@
-"""Run a migration profile against a repository corpus."""
+"""Run migration profiles or modernization modes against a repository corpus."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import yaml  # type: ignore[import-untyped]
 from pydantic import BaseModel, Field, HttpUrl
 
 from refinery_ai.models import CodingAgentPermissions, RepairBackend
+from refinery_ai.modernization.models import ModernizationMode
 
 
 class CorpusProject(BaseModel):
@@ -75,8 +76,10 @@ class CorpusProjectResult(BaseModel):
 
 class CorpusRunResult(BaseModel):
     corpus_id: str
-    profile: str
+    profile: str | None = None
     profiles: list[str] = Field(default_factory=list)
+    mode: ModernizationMode | None = None
+    target_java: int | None = None
     ai_patching: bool
     jobs: int = 1
     started_at: datetime
@@ -147,7 +150,7 @@ def load_attempted_project_ids(path: Path) -> frozenset[str]:
 
 
 class CorpusRunner:
-    """Clone each selected project and invoke the isolated profile-run command."""
+    """Clone each selected project and invoke the isolated run command."""
 
     def __init__(
         self,
@@ -156,6 +159,8 @@ class CorpusRunner:
         *,
         profile: str | None = None,
         profiles: list[str] | None = None,
+        mode: ModernizationMode | str | None = None,
+        target_java: int | None = None,
         ai_patching: bool = True,
         repair_backend: RepairBackend | str = RepairBackend.INTERNAL,
         coding_agent_model: str | None = None,
@@ -172,14 +177,26 @@ class CorpusRunner:
     ) -> None:
         if jobs < 1:
             raise ValueError("jobs must be at least 1")
+        if (profile is not None or profiles) and (mode is not None or target_java is not None):
+            raise ValueError("--mode/--target-java conflicts with --profile")
+        if mode is not None and target_java is None:
+            raise ValueError("--mode requires --target-java")
+        if target_java is not None and target_java < 8:
+            raise ValueError("target_java must be at least 8")
+        self.mode = (
+            ModernizationMode(mode if mode is not None else ModernizationMode.RECOMMENDED)
+            if target_java is not None
+            else None
+        )
+        self.target_java = target_java
         self.corpus = corpus
         self.output_directory = output_directory.expanduser().resolve()
         selected_profiles = profiles or ([profile] if profile is not None else [])
-        if not selected_profiles:
-            raise ValueError("at least one profile is required")
+        if not selected_profiles and target_java is None:
+            raise ValueError("at least one profile or target_java is required")
         self.profiles = tuple(selected_profiles)
         # Retained for callers and summaries that expect the original single target field.
-        self.profile = self.profiles[-1]
+        self.profile = self.profiles[-1] if self.profiles else None
         self.ai_patching = ai_patching
         self.repair_backend = RepairBackend(repair_backend)
         self.coding_agent_model = coding_agent_model
@@ -207,6 +224,8 @@ class CorpusRunner:
             corpus_id=str(self.corpus.corpus.get("id", "unnamed-corpus")),
             profile=self.profile,
             profiles=list(self.profiles),
+            mode=self.mode,
+            target_java=self.target_java,
             ai_patching=self.ai_patching,
             jobs=self.jobs,
             started_at=started_at,
@@ -305,9 +324,22 @@ class CorpusRunner:
                 )
             if exit_code == 0:
                 source_revision = self._revision(repository)
-                for profile in self.profiles:
+                for profile in self.profiles or (None,):
                     stage_source_revision = self._revision(repository)
-                    self._log(log, f"\nProfile stage: {profile}\n")
+                    if profile is not None:
+                        self._log(log, f"\nProfile stage: {profile}\n")
+                        target_arguments = ["--profile", profile]
+                    else:
+                        assert self.mode is not None and self.target_java is not None
+                        self._log(
+                            log, f"\nModernization: {self.mode.value}, Java {self.target_java}\n"
+                        )
+                        target_arguments = [
+                            "--mode",
+                            self.mode.value,
+                            "--target-java",
+                            str(self.target_java),
+                        ]
                     command = [
                         sys.executable,
                         "-m",
@@ -315,8 +347,7 @@ class CorpusRunner:
                         "run",
                         "--repository",
                         str(repository),
-                        "--profile",
-                        profile,
+                        *target_arguments,
                         "--apply",
                         "--max-cycles",
                         str(self.max_cycles),
@@ -348,7 +379,8 @@ class CorpusRunner:
                             command.extend([flag, value])
                     exit_code, error = self._execute(command, log, timeout=self.timeout_seconds)
                     result_revision = self._revision(repository)
-                    profile_cycles, profile_completed = self._profile_state(repository, profile)
+                    if profile is not None:
+                        profile_cycles, profile_completed = self._profile_state(repository, profile)
                     status = (
                         "completed"
                         if exit_code == 0
@@ -356,18 +388,19 @@ class CorpusRunner:
                         if exit_code is None
                         else "failed"
                     )
-                    profile_stages.append(
-                        CorpusProfileStageResult(
-                            profile=profile,
-                            status=status,
-                            source_revision=stage_source_revision,
-                            result_revision=result_revision,
-                            exit_code=exit_code,
-                            error=error,
-                            profile_cycles=profile_cycles,
-                            profile_completed=profile_completed,
+                    if profile is not None:
+                        profile_stages.append(
+                            CorpusProfileStageResult(
+                                profile=profile,
+                                status=status,
+                                source_revision=stage_source_revision,
+                                result_revision=result_revision,
+                                exit_code=exit_code,
+                                error=error,
+                                profile_cycles=profile_cycles,
+                                profile_completed=profile_completed,
+                            )
                         )
-                    )
                     if exit_code != 0:
                         break
             else:

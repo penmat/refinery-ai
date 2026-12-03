@@ -47,6 +47,7 @@ from refinery_ai.models import (
     RunReport,
     RunStatus,
 )
+from refinery_ai.modernization.models import ModernizationMode
 from refinery_ai.monitor.cli import monitor
 from refinery_ai.monitor.models import AnalysisSummary, AssessmentScore
 from refinery_ai.planning_artifacts import MigrationPlanStore
@@ -142,6 +143,14 @@ def run_corpus(
             "--profile",
             help="Ordered modernization profile; repeat to run multiple stages",
         ),
+    ] = None,
+    mode: Annotated[
+        ModernizationMode | None,
+        typer.Option("--mode", help="Modernization mode: minimal, recommended, or full"),
+    ] = None,
+    target_java: Annotated[
+        int | None,
+        typer.Option("--target-java", min=8, help="Target JDK for mode-based modernization"),
     ] = None,
     ai_patching: Annotated[
         bool,
@@ -242,6 +251,13 @@ def run_corpus(
 ) -> None:
     """Clone and convert every selected project in an evaluation corpus."""
 
+    if profile_names and (mode is not None or target_java is not None):
+        raise typer.BadParameter("--mode/--target-java conflicts with --profile")
+    if mode is not None and target_java is None:
+        raise typer.BadParameter("--mode requires --target-java")
+    if target_java is not None and mode is None:
+        mode = ModernizationMode.RECOMMENDED
+
     settings = Settings()
     settings.repair_mode = RepairMode.CONFIGURED_PROVIDER if ai_patching else RepairMode.DISABLED
     _configure_repair(
@@ -256,7 +272,9 @@ def run_corpus(
         claude_executable,
     )
     corpus = load_corpus(corpus_file)
-    selected_profiles = profile_names or ["spring-boot-3.2-java-17"]
+    selected_profiles = (
+        [] if target_java is not None else profile_names or ["spring-boot-3.2-java-17"]
+    )
     for profile_name in selected_profiles:
         load_profile(profile_name)
     if only_new and rerun_failed_from is not None:
@@ -311,15 +329,22 @@ def run_corpus(
 
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     destination = output_directory or Path(".refinery") / "corpus-runs" / timestamp
+    target_description = (
+        f"{mode.value} mode targeting Java {target_java}"
+        if mode is not None
+        else " -> ".join(selected_profiles)
+    )
     typer.echo(
         f"Running {len(selected)} project(s) with AI patching "
         f"{'enabled' if ai_patching else 'disabled'} using {jobs} concurrent job(s) "
-        f"through {' -> '.join(selected_profiles)}."
+        f"through {target_description}."
     )
     result = CorpusRunner(
         corpus,
         destination,
         profiles=selected_profiles,
+        mode=mode,
+        target_java=target_java,
         ai_patching=ai_patching,
         repair_backend=settings.repair_backend,
         coding_agent_model=settings.coding_agent_model,

@@ -437,6 +437,41 @@ installations are discovered beneath
 `$SDKMAN_DIR/candidates/java` (or `~/.sdkman/candidates/java`). If a required major version is not
 installed, the profile run stops with an actionable error.
 
+To run the baseline corpus through **full modernization targeting Java 21**:
+
+```bash
+uv run refinery run-corpus \
+  evals/corpora/refinery-java8-spring-boot-test-corpus.yaml \
+  --baseline-tests-only \
+  --mode full \
+  --target-java 21 \
+  --jobs 3
+```
+
+The shortcut `bash utils/run-full-java21-corpus` runs this command and accepts extra
+arguments, such as `--project spring-petclinic-rest` or `--repair-backend codex`.
+Omit `--baseline-tests-only` from the command above to run the entire eligible corpus.
+For the Java 17/Spring Boot 3 assessment corpus instead:
+
+```bash
+uv run refinery run-corpus \
+  evals/corpora/refinery-java17-spring-boot3-assessment-corpus.yaml \
+  --mode full --target-java 21 --jobs 3
+```
+
+Mode runs use the same analysis, planning, migration, repair and verification workflow
+as `refinery run --mode full --target-java 21 --apply`, in a fresh clone for each
+project. They support the existing selection, timeout, concurrency and repair options.
+`--target-java` alone selects `recommended` mode; `--mode` requires `--target-java`.
+Neither option can be combined with `--profile`. With neither option, the existing
+default profile (`spring-boot-3.2-java-17`) is unchanged. Mode execution currently
+supports Maven projects; the existing full-mode analyzer requirements still apply.
+
+The corpus `summary.json` records `mode`, `target_java`, and each project's status,
+revisions and log path. Mode runs have `profile: null`, empty `profiles` and
+`profile_stages`, and unset profile-specific cycle/completion values. Detailed
+modernization plans and progress are retained in each clone's `.refinery` directory.
+
 To run only corpus projects whose IDs have never appeared in an earlier run summary:
 
 ```bash
