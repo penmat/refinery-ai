@@ -339,8 +339,32 @@ def _resolve_intent_once(
         )
     # Additional objectives cannot invent versions or targets: dependency/security work is
     # generated below from structured advisories, while source work must cite collected evidence.
+    from refinery_ai.modernization.source_cleanup import ARTIFACTS, CLEANUP_RULES, cleanup_objective
+    from refinery_ai.modernization.source_rules import source_options_supported
+
+    cleanup = (
+        cleanup_objective(
+            evidence,
+            target_java,
+            catalog,
+            [o.id for o in objectives if o.category == "compatibility"],
+        )
+        if mode is ModernizationMode.FULL
+        else None
+    )
+    if cleanup is not None:
+        objectives.append(cleanup)
     evidence_ids = {ref.id for ref in references}
     for objective in choices.objectives:
+        if (
+            cleanup is not None
+            and objective.category == "source"
+            and (
+                objective.id == cleanup.id
+                or set(objective.completion.finding_ids) & set(cleanup.completion.finding_ids)
+            )
+        ):
+            continue
         if objective.category != "source":
             raise ValueError(
                 f"Objective {objective.id!r} has category {objective.category!r}; "
@@ -357,15 +381,21 @@ def _resolve_intent_once(
             )
         if mode is ModernizationMode.MINIMAL:
             raise ValueError("Minimal excludes optional source objectives")
+        # These capabilities are scheduled exclusively from trusted Sonar details.
+        # Model proposals must not bypass freshness, rule scope, or platform gates.
+        managed_cleanup = bool(set(objective.completion.finding_ids) & CLEANUP_RULES) or any(
+            step.recipe in ARTIFACTS for step in objective.transformations
+        )
         supported = (
-            bool(objective.transformations)
+            not managed_cleanup
+            and bool(objective.transformations)
             and objective.target is None
             and all(
                 step.recipe in SOURCE_RECIPES
                 and SOURCE_RECIPES[step.recipe] <= target_java
                 and step.recipe_lock is None
                 and step.documentation is None
-                and not step.options
+                and source_options_supported(step.recipe, step.options)
                 and catalog.get(step.recipe) is not None
                 and step.artifact == catalog.recipe_artifacts[step.recipe]
                 for step in objective.transformations

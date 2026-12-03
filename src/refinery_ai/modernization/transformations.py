@@ -17,6 +17,13 @@ DEPENDENCY_RECIPES = frozenset(
 
 
 def validate_options(recipe: str, options: dict[str, str | int | bool]) -> None:
+    if recipe == "org.openrewrite.java.UseStaticImport":
+        if set(options) != {"methodPattern"} or options["methodPattern"] not in {
+            "org.mockito.Mockito mock(..)",
+            "org.mockito.Mockito when(..)",
+        }:
+            raise ValueError("Only bounded Mockito mock/when static imports are supported")
+        return
     if recipe in {"refinery.RelocateMySql", "refinery.UpgradeBootFamily"}:
         from refinery_ai.modernization.security import BOOT_FAMILIES
 

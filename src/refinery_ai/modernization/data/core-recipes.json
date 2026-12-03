@@ -470,5 +470,35 @@
         "description": "Even if the parent defines a property with the same key, trust it even if the value isn't the same. Useful when you want to wait for the parent to have its value changed first. The parent is not trusted by default."
       }
     ]
+  },
+  {
+    "recipe": "org.openrewrite.java.RemoveUnusedImports",
+    "display_name": "RemoveUnusedImports",
+    "description": "Remove unused imports with complete type attribution.",
+    "repository": "openrewrite/rewrite",
+    "file_path": "META-INF/rewrite/recipes.csv",
+    "source_revision": "v8.90.2",
+    "artifact": "org.openrewrite:rewrite-java:8.90.2",
+    "recipe_list": []
+  },
+  {
+    "recipe": "org.openrewrite.java.UseStaticImport",
+    "display_name": "UseStaticImport",
+    "description": "Use static imports for a configured method pattern.",
+    "repository": "openrewrite/rewrite",
+    "file_path": "META-INF/rewrite/recipes.csv",
+    "source_revision": "v8.90.2",
+    "artifact": "org.openrewrite:rewrite-java:8.90.2",
+    "recipe_list": []
+  },
+  {
+    "recipe": "org.openrewrite.java.testing.cleanup.TestsShouldNotBePublic",
+    "display_name": "TestsShouldNotBePublic",
+    "description": "Remove redundant public visibility from JUnit5 tests while retaining protected methods and referenced classes.",
+    "repository": "openrewrite/rewrite-testing-frameworks",
+    "file_path": "META-INF/rewrite/recipes.csv",
+    "source_revision": "v3.44.0",
+    "artifact": "org.openrewrite.recipe:rewrite-testing-frameworks:3.44.0",
+    "recipe_list": []
   }
 ]

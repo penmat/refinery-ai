@@ -127,10 +127,20 @@ def check_objectives(
         ):
             status, reason = "satisfied", "Exact target verified in discovered modules"
         elif predicate.kind == "finding":
-            if availability.get(predicate.analyzer or "") != "completed":
+            from refinery_ai.modernization.source_cleanup import CLEANUP_RULES, fresh_findings
+
+            cleanup_findings = (
+                fresh_findings(evidence) if set(predicate.finding_ids) & CLEANUP_RULES else None
+            )
+            cleanup_scan_missing = (
+                bool(set(predicate.finding_ids) & CLEANUP_RULES) and cleanup_findings is None
+            )
+            if availability.get(predicate.analyzer or "") != "completed" or cleanup_scan_missing:
                 status, reason = "blocked", "Fresh complete analyzer evidence is unavailable"
             else:
                 findings = set(evidence.findings.get(predicate.analyzer or "", []))
+                if cleanup_findings is not None:
+                    findings |= {str(f["rule"]) for f in cleanup_findings.values()}
                 if (
                     not findings.intersection(predicate.finding_ids)
                     and target_ok

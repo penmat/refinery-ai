@@ -59,6 +59,8 @@ def sonar_coverage(
     Only a complete scan bound to the currently observed source proves absence.
     Saved executable recipes establish actionability, never individual resolution.
     """
+    from refinery_ai.modernization.source_cleanup import CLEANUP_RULES, finding_supported
+
     baseline, baseline_valid, baseline_complete = _read(intent.evidence, historical=True)
     current, current_valid, current_complete = _read(evidence.references if evidence else [])
     fresh = bool(
@@ -124,7 +126,20 @@ def sonar_coverage(
                 "Duplicate moved findings cannot be individually reconciled",
             )
         elif current_id not in current:
-            status, reason = "fixed", "Absent from the complete current source-bound Sonar scan"
+            if (
+                finding["rule"] in CLEANUP_RULES
+                and matches
+                and not any(
+                    o.id in by_objective and by_objective[o.id].status == "satisfied"
+                    for o in matches
+                )
+            ):
+                status, reason = (
+                    "needs_review",
+                    "Finding absent, but saved cleanup lacks verified completion",
+                )
+            else:
+                status, reason = "fixed", "Absent from the complete current source-bound Sonar scan"
         elif (
             finding.get("category") == "risk"
             or str(finding.get("severity", "")).lower() in {"high", "critical", "blocker"}
@@ -137,6 +152,8 @@ def sonar_coverage(
                 "needs_review",
                 "Security or high-risk finding requires explicit human review",
             )
+        elif finding["rule"] in CLEANUP_RULES and not finding_supported(finding):
+            status, reason = "unsupported", "Finding is outside the bounded cleanup recipe scope"
         elif matches:
             pending = [
                 o

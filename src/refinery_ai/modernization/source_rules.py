@@ -7,6 +7,9 @@ from refinery_ai.modernization.validation import SOURCE_RECIPES
 # https://community.sonarsource.com/t/38161
 # Recipe behavior: https://docs.openrewrite.org/recipes/java/migrate/lang/usetextblocks
 SONAR_RULE_RECIPES: dict[str, frozenset[str]] = {
+    "java:S1128": frozenset({"org.openrewrite.java.RemoveUnusedImports"}),
+    "java:S8924": frozenset({"org.openrewrite.java.UseStaticImport"}),
+    "java:S5786": frozenset({"org.openrewrite.java.testing.cleanup.TestsShouldNotBePublic"}),
     "java:S6126": frozenset({"org.openrewrite.java.migrate.lang.UseTextBlocks"}),
 }
 
@@ -30,12 +33,30 @@ def source_objective_supported(objective: ModernizationObjective, target_java: i
     ):
         return False
     required = set().union(*(SONAR_RULE_RECIPES[rule] for rule in predicate.finding_ids))
+    if "java:S8924" in predicate.finding_ids and {
+        step.options.get("methodPattern")
+        for step in objective.transformations
+        if step.recipe == "org.openrewrite.java.UseStaticImport"
+    } != {"org.mockito.Mockito mock(..)", "org.mockito.Mockito when(..)"}:
+        return False
     return {step.recipe for step in objective.transformations} == required and all(
         step.recipe in SOURCE_RECIPES
         and SOURCE_RECIPES[step.recipe] <= target_java
         and step.effects == ["source"]
-        and not step.options
+        and source_options_supported(step.recipe, step.options)
         and step.recipe_lock is None
         and step.documentation is None
         for step in objective.transformations
     )
+
+
+def source_options_supported(recipe: str, options: dict[str, str | int | bool]) -> bool:
+    from refinery_ai.modernization.transformations import validate_options
+
+    if recipe != "org.openrewrite.java.UseStaticImport":
+        return not options
+    try:
+        validate_options(recipe, options)
+    except ValueError:
+        return False
+    return True

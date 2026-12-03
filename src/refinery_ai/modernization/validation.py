@@ -15,6 +15,9 @@ from refinery_ai.recipes.catalog import RecipeCatalogSession
 
 # Compiled, source-only transformations whose minimum JDK and effects are audited.
 SOURCE_RECIPES = {
+    "org.openrewrite.java.RemoveUnusedImports": 8,
+    "org.openrewrite.java.UseStaticImport": 8,
+    "org.openrewrite.java.testing.cleanup.TestsShouldNotBePublic": 8,
     "org.openrewrite.java.migrate.lang.UseTextBlocks": 17,
     "org.openrewrite.java.migrate.util.UseListOf": 11,
 }
