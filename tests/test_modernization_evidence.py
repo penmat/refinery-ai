@@ -130,8 +130,11 @@ def test_collection_retains_analyzer_evidence_through_real_assessment(
     pom = "<project><properties><java.version>17</java.version></properties></project>"
     (tmp_path / "pom.xml").write_text(pom)
 
+    calls = []
+
     # Replace external Maven/OSV and Docker analysis, keeping assessment and scoring real.
     def analyze(analyzer, repository, snapshot):
+        calls.append(analyzer.name)
         return AnalyzerResult(
             analyzer=analyzer.name,
             status=status,
@@ -165,6 +168,12 @@ def test_collection_retains_analyzer_evidence_through_real_assessment(
     monkeypatch.setattr(subprocess, "run", commands)
     observed = collect_evidence(tmp_path, mode_policy(mode), Settings())
 
+    assert calls == (["dependencies", "sonarqube"] if mode == "full" else ["dependencies"])
+    assert observed.assessment_score is not None
+    assert observed.assessment_score.categories["dependencies"] == (
+        100 if status == "completed" else None
+    )
+    assert observed.assessment_score.categories["risk"] == (100 if mode == "full" else None)
     availability = {a.analyzer: a.status for a in observed.analysis}
     assert availability == {
         "dependencies": status,
@@ -189,3 +198,13 @@ def test_collection_retains_analyzer_evidence_through_real_assessment(
         else []
     )
     assert (tmp_path / "pom.xml").read_text() == pom
+
+
+def test_minimal_collection_includes_modernization_score(tmp_path):
+    (tmp_path / "pom.xml").write_text(
+        "<project><properties><java.version>17</java.version></properties></project>"
+    )
+    observed = collect_evidence(tmp_path, mode_policy("minimal"), Settings())
+    assert observed.assessment_score is not None
+    assert observed.assessment_score.categories["platform"] == 90
+    assert observed.assessment_score.overall is not None

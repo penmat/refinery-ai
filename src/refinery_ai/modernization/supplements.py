@@ -99,6 +99,21 @@ class SupplementStore:
             raise ValueError("Supplement digest mismatch")
         return supplement
 
+    def resolve(
+        self, root: ModernizationIntentPlan, identifiers: list[str], digest: str | None
+    ) -> ModernizationIntentPlan:
+        """Resolve a pinned batch against the validated, persisted destination history."""
+        effective, accepted = self.compose(root, identifiers)
+        if digest not in accepted:
+            raise ValueError("Migration batch does not match the saved modernization history")
+        if intent_digest(effective) == digest:
+            return effective
+        for length in range(len(identifiers)):
+            historical, _ = self.compose(root, identifiers[:length])
+            if intent_digest(historical) == digest:
+                return historical
+        raise ValueError("Migration destination could not be resolved")
+
     def compose(
         self, root: ModernizationIntentPlan, identifiers: list[str]
     ) -> tuple[ModernizationIntentPlan, set[str]]:

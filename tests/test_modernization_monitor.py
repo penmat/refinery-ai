@@ -100,6 +100,10 @@ def test_final_analysis_visit_keeps_discovery_summary(tmp_path):
     IntentPlanStore(tmp_path).save(plan)
     observed = evidence(tmp_path)
     observed.snapshot.java_version = "21"
+    from refinery_ai.assessment.engine import AssessmentEngine
+    from refinery_ai.monitor.models import AssessmentScore
+
+    observed.assessment_score = AssessmentScore.from_assessment(AssessmentEngine().assess(tmp_path))
     runner = ModernizationRunner(
         tmp_path, Settings(), collect=lambda: observed, verify_final=lambda: True
     )
@@ -107,6 +111,8 @@ def test_final_analysis_visit_keeps_discovery_summary(tmp_path):
     snapshot = JournalCatalog(tmp_path, Settings().state_directory).snapshot(plan.plan_id)
     last = [e for e in snapshot.events if e.phase == "analyze" and e.lifecycle == "completed"][-1]
     assert last.analysis.java_version == "21"
+    assert last.analysis.assessment_score == observed.assessment_score
+    assert last.analysis.module_versions == observed.module_versions
 
 
 def complete_full_evidence(root, java="21"):
@@ -365,3 +371,61 @@ def test_new_request_does_not_create_missing_repository(tmp_path):
             target_java=21, mode="full", apply=True
         )
     assert not missing.exists()
+
+
+def test_migration_entry_failure_message_reaches_monitor(tmp_path):
+    plan = intent(tmp_path)
+    IntentPlanStore(tmp_path).save(plan)
+
+    def migrate(child):
+        raise ValueError("Modernization parent plan is blocked or changed")
+
+    runner = ModernizationRunner(
+        tmp_path, Settings(), collect=lambda: evidence(tmp_path, java="17"), migrate=migrate
+    )
+    with pytest.raises(ValueError, match="parent plan"):
+        runner.run(plan.plan_id, apply=True)
+    snapshot = JournalCatalog(tmp_path, Settings().state_directory).snapshot(plan.plan_id)
+    failure = next(e for e in snapshot.events if e.phase == "migrate" and e.lifecycle == "failed")
+    assert failure.failure_reason == "Modernization parent plan is blocked or changed"
+
+
+def test_profile_analysis_reports_mixed_modules_and_detected_boot(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    import refinery_ai.cli as cli
+    from refinery_ai.assessment.engine import AssessmentEngine
+
+    (tmp_path / "pom.xml").write_text("""<project><properties><java.version>17</java.version>
+      </properties><modules><module>child</module></modules><dependencies><dependency>
+      <groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId>
+      </dependency></dependencies></project>""")
+    (tmp_path / "child").mkdir()
+    (tmp_path / "child/pom.xml").write_text(
+        "<project><properties><java.version>21</java.version></properties></project>"
+    )
+    summaries = []
+
+    class Runner:
+        def __init__(self, *args, **kwargs):
+            self.analyze = kwargs["analyze"]
+
+        def run(self):
+            summaries.append(self.analyze(False).summary)
+            raise RuntimeError("captured analysis")
+
+    monkeypatch.setattr(cli, "ProfileRunner", Runner)
+    monkeypatch.setattr(cli.JdkResolver, "environment", lambda *args: {})
+    monkeypatch.setattr(
+        cli, "analyze_command", lambda **kwargs: AssessmentEngine().assess(tmp_path)
+    )
+    result = CliRunner().invoke(
+        cli.app,
+        ["run", "--repository", str(tmp_path), "--profile", "spring-boot-3.2-java-17", "--apply"],
+    )
+    assert summaries, result.output or repr(result.exception)
+    assert summaries[0].module_versions == {
+        ".": {"java": "17", "spring_boot": None},
+        "child": {"java": "21", "spring_boot": None},
+    }
+    assert summaries[0].spring_boot_detected

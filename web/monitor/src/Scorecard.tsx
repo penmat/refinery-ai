@@ -18,52 +18,70 @@ const coverage = (value: number) => `${number(value * 100)}% assessed`;
 const categoryName = (name: string) =>
   name.charAt(0).toUpperCase() + name.slice(1);
 
-export function Scorecard({ assessments }: { assessments: AssessmentScore[] }) {
+export function Scorecard({
+  assessments,
+  readings,
+}: {
+  assessments: AssessmentScore[];
+  readings?: [AssessmentScore | null, AssessmentScore | null];
+}) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
   const unique = [
     ...new Map(assessments.map((item) => [item.assessment_id, item])).values(),
   ];
-  const starting = unique[0];
-  const latest = unique.length > 1 ? unique.at(-1) : undefined;
-  if (!starting)
+  const starting = readings ? readings[0] : unique[0];
+  const latest = readings
+    ? readings[1]
+    : unique.length > 1
+      ? unique.at(-1)
+      : undefined;
+  if (!starting && !latest)
     return (
       <section className="scorecard scorecard-empty">
         <h3>Modernization score</h3>
-        <p>No assessment scores recorded for this run.</p>
+        <p>
+          {readings
+            ? "Starting and current assessments unavailable."
+            : "No assessment scores recorded for this run."}
+        </p>
       </section>
     );
   const categories = [
     ...new Set([
-      ...Object.keys(starting.categories),
+      ...Object.keys(starting?.categories ?? {}),
       ...Object.keys(latest?.categories ?? {}),
     ]),
   ];
   const sameProfile =
-    latest?.profile_fingerprint === starting.profile_fingerprint;
+    latest?.profile_fingerprint === starting?.profile_fingerprint;
   const sameCategories =
     !!latest &&
     categories.every(
       (name) =>
-        (starting.categories[name] != null) ===
+        (starting?.categories[name] != null) ===
         (latest.categories[name] != null),
     );
   const change =
     sameProfile && sameCategories
-      ? delta(starting.overall, latest?.overall)
+      ? delta(starting?.overall, latest?.overall)
       : null;
-  const note = !latest
-    ? "Waiting for another assessment"
-    : !sameProfile
-      ? "Scoring profiles differ"
-      : !sameCategories
-        ? "Assessed categories differ"
-        : change == null
-          ? "Overall change unavailable"
-          : change === 0
-            ? "No change"
-            : `${signed(change)} points`;
-  const measured = latest ?? starting;
+  const note = !starting
+    ? "Starting assessment unavailable"
+    : !latest
+      ? readings
+        ? "Current assessment unavailable"
+        : "Waiting for another assessment"
+      : !sameProfile
+        ? "Scoring profiles differ"
+        : !sameCategories
+          ? "Assessed categories differ"
+          : change == null
+            ? "Overall change unavailable"
+            : change === 0
+              ? "No change"
+              : `${signed(change)} points`;
+  const measured = (latest ?? starting)!;
   return (
     <section className="scorecard">
       <button
@@ -81,10 +99,10 @@ export function Scorecard({ assessments }: { assessments: AssessmentScore[] }) {
         </span>
         <span className="scorecard-reading">
           <small>Starting</small>
-          <strong>{score(starting.overall)}</strong>
+          <strong>{score(starting?.overall)}</strong>
         </span>
         <span className="scorecard-reading">
-          <small>Latest</small>
+          <small>{readings ? "Current" : "Latest"}</small>
           <strong>{latest ? score(latest.overall) : "—"}</strong>
         </span>
         <span
@@ -101,13 +119,13 @@ export function Scorecard({ assessments }: { assessments: AssessmentScore[] }) {
             <tr>
               <th scope="col">Category</th>
               <th scope="col">Starting</th>
-              <th scope="col">Latest</th>
+              <th scope="col">{readings ? "Current" : "Latest"}</th>
               <th scope="col">Change</th>
             </tr>
           </thead>
           <tbody>
             {categories.map((name) => {
-              const before = starting.categories[name];
+              const before = starting?.categories[name];
               const after = latest?.categories[name];
               const points = sameProfile ? delta(before, after) : null;
               return (
@@ -121,7 +139,9 @@ export function Scorecard({ assessments }: { assessments: AssessmentScore[] }) {
             })}
             <tr>
               <th scope="row">Coverage</th>
-              <td>{coverage(starting.completeness)}</td>
+              <td>
+                {starting ? coverage(starting.completeness) : "Not assessed"}
+              </td>
               <td>{latest ? coverage(latest.completeness) : "—"}</td>
               <td>—</td>
             </tr>
@@ -129,7 +149,11 @@ export function Scorecard({ assessments }: { assessments: AssessmentScore[] }) {
         </table>
         {measured.deductions.length > 0 && (
           <div className="scorecard-deductions">
-            <h4>Largest remaining deductions</h4>
+            <h4>
+              {readings && !latest
+                ? "Starting assessment deductions"
+                : "Largest remaining deductions"}
+            </h4>
             <ul>
               {measured.deductions.map((item, index) => (
                 <li key={index}>

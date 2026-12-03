@@ -1273,3 +1273,53 @@ dd {
   cursor: pointer;
   flex-shrink: 0;
 }
+
+.progress-summary {
+  margin-bottom: 16px;
+  border: 1px solid #dde4d7;
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+.progress-summary-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 20px 6px;
+}
+.progress-summary-heading h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.progress-summary-heading span {
+  font-size: 11px;
+  color: #61705c;
+}
+.version-summary {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.version-summary th,
+.version-summary td {
+  padding: 7px 20px;
+}
+.version-summary thead {
+  color: #61705c;
+  font-size: 11px;
+}
+.version-summary tbody {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.version-summary td:last-child {
+  font-weight: 600;
+}
+.progress-summary .scorecard {
+  margin: 8px 0 0;
+  border: 0;
+  border-top: 1px solid #dde4d7;
+  border-radius: 0;
+}

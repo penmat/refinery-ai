@@ -334,11 +334,26 @@ def migration_invocation(
         destination = IntentPlanStore(runner.store.repository, runner.store.state_directory).load(
             plan.modernization_plan_id
         )
-        if (
-            destination.blocked_reasons
-            or intent_digest(destination) != plan.modernization_plan_digest
-        ):
-            raise ValueError("Modernization parent plan is blocked or changed")
+        if destination.blocked_reasons:
+            raise ValueError(
+                "Modernization parent plan is blocked: " + "; ".join(destination.blocked_reasons)
+            )
+        if intent_digest(destination) != plan.modernization_plan_digest:
+            from refinery_ai.modernization.runner import ModernizationRunStore
+            from refinery_ai.modernization.supplements import SupplementStore
+
+            progress = ModernizationRunStore(
+                runner.store.repository, runner.store.state_directory, destination.plan_id
+            ).load()
+            if (
+                progress is None
+                or progress.plan_id != destination.plan_id
+                or progress.plan_digest != intent_digest(destination)
+            ):
+                raise ValueError("Modernization follow-up history is missing or changed")
+            destination = SupplementStore(
+                runner.store.repository, runner.store.state_directory
+            ).resolve(destination, progress.supplement_ids, plan.modernization_plan_digest)
         validate_batch(RecipePlan(recommendations=plan.steps), destination)
     if request.expected_profile is not None and plan.profile != request.expected_profile:
         raise ValueError(

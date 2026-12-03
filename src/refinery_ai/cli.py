@@ -1120,12 +1120,9 @@ def run(
                     AnalyzerStatus.COMPLETED,
                     AnalyzerStatus.PARTIAL,
                 },
-                summary=AnalysisSummary(
+                summary=AnalysisSummary.from_snapshot(
+                    snapshot,
                     assessment_score=AssessmentScore.from_assessment(assessment),
-                    java_version=snapshot.java_version,
-                    spring_boot_version=snapshot.spring_boot_version,
-                    build_system=snapshot.build_system.value,
-                    frameworks=snapshot.frameworks,
                 ),
             )
 

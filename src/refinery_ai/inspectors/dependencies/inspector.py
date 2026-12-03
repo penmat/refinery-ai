@@ -156,7 +156,12 @@ class DependencyAnalyzer:
         )
 
     def _identity(self, metadata: dict[str, Any]) -> ToolIdentity:
-        canonical = json.dumps(metadata, sort_keys=True, separators=(",", ":"))
+        configuration = {
+            key: value
+            for key, value in metadata.items()
+            if key not in {"resolvedDependencies", "vulnerabilityEvidence", "osvDatabaseRevision"}
+        }
+        canonical = json.dumps(configuration, sort_keys=True, separators=(",", ":"))
         return ToolIdentity(
             name=self.name,
             version="1.0",

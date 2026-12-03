@@ -331,11 +331,10 @@ def run_modernization_graph(
                     migrations = describe_migrations(step.recipe for step in batch.steps)
                 evidence = update.get("evidence")
                 analysis = (
-                    AnalysisSummary(
-                        java_version=evidence.snapshot.java_version,
-                        spring_boot_version=evidence.snapshot.spring_boot_version,
-                        build_system=evidence.snapshot.build_system.value,
-                        frameworks=evidence.snapshot.frameworks,
+                    AnalysisSummary.from_snapshot(
+                        evidence.snapshot,
+                        assessment_score=evidence.assessment_score,
+                        module_versions=evidence.module_versions,
                     )
                     if evidence is not None
                     else None
@@ -361,6 +360,7 @@ def run_modernization_graph(
                     name,
                     "cancelled" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "failed",
                     execution_id,
+                    failure_reason=str(error),
                     duration_seconds=time.monotonic() - started,
                 )
                 raise

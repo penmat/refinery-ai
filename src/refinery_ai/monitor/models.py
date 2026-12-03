@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from refinery_ai.assessment.models import Assessment, Category, Deduction
+from refinery_ai.models import DiscoverySnapshot
 
 
 class TopologyNode(BaseModel):
@@ -61,6 +62,31 @@ class AnalysisSummary(BaseModel):
     spring_boot_version: str | None = None
     build_system: str | None = None
     frameworks: list[str] = Field(default_factory=list)
+    module_versions: dict[str, dict[str, str | None]] = Field(default_factory=dict)
+    spring_boot_detected: bool = False
+
+    @classmethod
+    def from_snapshot(
+        cls,
+        snapshot: DiscoverySnapshot,
+        *,
+        assessment_score: AssessmentScore | None = None,
+        module_versions: dict[str, dict[str, str | None]] | None = None,
+    ) -> "AnalysisSummary":
+        from refinery_ai.discovery_versions import observed_module_versions
+
+        return cls(
+            assessment_score=assessment_score,
+            java_version=snapshot.java_version,
+            spring_boot_version=snapshot.spring_boot_version,
+            spring_boot_detected=bool(snapshot.spring_boot_version)
+            or any(d.group == "org.springframework.boot" for d in snapshot.dependencies),
+            build_system=snapshot.build_system.value,
+            frameworks=snapshot.frameworks,
+            module_versions=observed_module_versions(snapshot)
+            if module_versions is None
+            else module_versions,
+        )
 
 
 class MonitorEvent(BaseModel):

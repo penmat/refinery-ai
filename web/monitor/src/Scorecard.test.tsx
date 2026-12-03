@@ -65,3 +65,10 @@ it("withholds change when scores are incompatible", () => {
   expect(screen.getByText("Scoring profiles differ")).toBeTruthy();
   expect(screen.queryByText("+16 points")).toBeNull();
 });
+
+it("does not label starting deductions as remaining when the current assessment is missing", () => {
+  render(<Scorecard assessments={[]} readings={[score("first", 62), null]} />);
+  fireEvent.click(screen.getByRole("button", { name: /modernization score/i }));
+  expect(screen.queryByText("Largest remaining deductions")).toBeNull();
+  expect(screen.getByText("Starting assessment deductions")).toBeTruthy();
+});

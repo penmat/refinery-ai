@@ -354,3 +354,21 @@ def test_dependency_artifact_preserves_full_structured_findings(tmp_path: Path) 
     payload = json.loads(path.read_text())
     assert payload["findings"][0]["message"].endswith("Detailed issue")
     assert result.metrics["reportPath"] == str(path.relative_to(tmp_path))
+
+
+def test_dependency_upgrades_keep_scores_comparable_but_configuration_changes_do_not(tmp_path):
+    from refinery_ai.assessment.scoring import make_profile
+
+    (tmp_path / "pom.xml").write_text("<project/>")
+    snapshot = discover(tmp_path)
+
+    def profile(version, **changes):
+        result = DependencyAnalyzer(
+            options(**changes),
+            collector=FakeCollector([ResolvedDependency("g", "a", version)]),
+            osv=FakeOsv({}),
+        ).analyze(tmp_path, snapshot)
+        return make_profile([result.tool]).fingerprint
+
+    assert profile("1.0") == profile("2.0")
+    assert profile("2.0") != profile("2.0", osv_url="https://other.example")

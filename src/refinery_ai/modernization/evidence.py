@@ -8,11 +8,14 @@ from typing import Any
 from pydantic import Field
 
 from refinery_ai.assessment.engine import AssessmentEngine
+from refinery_ai.assessment.models import AnalyzerResult
 from refinery_ai.config import Settings
 from refinery_ai.discovery import discover
+from refinery_ai.discovery_versions import observed_module_versions
 from refinery_ai.models import DiscoverySnapshot
 from refinery_ai.modernization.models import AnalysisAvailability, Contract, EvidenceReference
 from refinery_ai.modernization.policy import ModePolicy
+from refinery_ai.monitor.models import AssessmentScore
 from refinery_ai.profile_run import dependency_inputs_fingerprint
 from refinery_ai.progress import report_progress
 
@@ -30,6 +33,7 @@ class ProjectEvidence(Contract):
     vulnerabilities: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
     findings: dict[str, list[str]] = Field(default_factory=dict)
     limitations: list[str] = Field(default_factory=list)
+    assessment_score: AssessmentScore | None = None
 
 
 def revision(repository: Path) -> str:
@@ -85,33 +89,17 @@ def collect_evidence(repository: Path, policy: ModePolicy, settings: Settings) -
             )
         ],
     )
-    from refinery_ai.modernization.owners import maven_owners, pom_owners
+    from refinery_ai.modernization.owners import maven_owners
 
     if snapshot.build_system.value == "maven":
         result.owners = {":".join(key): value for key, value in maven_owners(root).items()}
+    result.module_versions = observed_module_versions(snapshot)
     if snapshot.build_system.value == "maven":
-        from refinery_ai.discovery import _maven_details, _spring_boot_parent_version
-
-        # Aggregate discovery can select a child's version. Observe every descriptor itself.
-        for build_file in snapshot.build_files:
-            if build_file.name != "pom.xml":
-                continue
-            pom = root / build_file
-            _, java = _maven_details(pom)
-            declared_owners = pom_owners(pom.read_text())
-            boot = _spring_boot_parent_version(pom) or declared_owners.get(
-                ("org.springframework.boot", "spring-boot-dependencies"), {}
-            ).get("version")
-            result.module_versions[str(build_file.parent)] = {"java": java, "spring_boot": boot}
         snapshot.spring_boot_version = next(
             (v["spring_boot"] for v in result.module_versions.values() if v["spring_boot"]), None
         )
         result.references[0].detail = snapshot.model_dump_json()
-    else:
-        result.module_versions["."] = {
-            "java": snapshot.java_version,
-            "spring_boot": snapshot.spring_boot_version,
-        }
+    retained: dict[str, AnalyzerResult] = {}
     for analyzer, enabled in [
         ("dependencies", policy.dependencies),
         ("sonarqube", policy.sonarqube),
@@ -174,6 +162,7 @@ def collect_evidence(repository: Path, policy: ModePolicy, settings: Settings) -
                 dependency_analysis_enabled=analyzer == "dependencies",
                 sonarqube_enabled=analyzer == "sonarqube",
             ).assess(root)
+            retained.update(assessment.analyzers)
             analyzed = assessment.analyzers[analyzer]
             status = analyzed.status.value
             result.analysis.append(
@@ -206,4 +195,11 @@ def collect_evidence(repository: Path, policy: ModePolicy, settings: Settings) -
         for a in result.analysis
         if a.status in {"partial", "unavailable"}
     )
+    try:
+        # Reuse this pass's external results; only inexpensive built-in inspectors run.
+        assessment = AssessmentEngine(settings=settings, retained_results=retained).assess(root)
+        result.assessment_score = AssessmentScore.from_assessment(assessment)
+    except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+        # A missing measurement must not prevent modernization or look like a zero score.
+        result.assessment_score = None
     return result

@@ -32,7 +32,8 @@ def make_profile(tools: list[ToolIdentity]) -> AssessmentProfile:
         "profileId": "default-v1",
         "scoringVersion": SCORING_VERSION,
         "weights": {key.value: value for key, value in CATEGORY_WEIGHTS.items()},
-        "analyzers": [tool.model_dump(mode="json") for tool in tools],
+        # Measurements belong to the assessment, not the comparison policy.
+        "analyzers": [tool.model_dump(mode="json", exclude={"metadata"}) for tool in tools],
     }
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return AssessmentProfile(

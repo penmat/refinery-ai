@@ -15,9 +15,14 @@ from refinery_ai.assessment.models import (
 
 def compare(previous: Assessment, current: Assessment) -> AssessmentComparison:
     same_profile = previous.profile.fingerprint == current.profile.fingerprint
+    same_categories = all(
+        (previous.score.categories.get(category) is not None)
+        == (current.score.categories.get(category) is not None)
+        for category in Category
+    )
     compatibility = (
         ComparisonCompatibility.COMPATIBLE
-        if same_profile
+        if same_profile and same_categories
         else ComparisonCompatibility.PARTIALLY_COMPATIBLE
     )
     previous_findings = {finding.fingerprint: finding for finding in previous.findings}
@@ -32,15 +37,24 @@ def compare(previous: Assessment, current: Assessment) -> AssessmentComparison:
             else None
         )
     overall_change = None
-    if same_profile and previous.score.overall is not None and current.score.overall is not None:
+    if (
+        same_profile
+        and same_categories
+        and previous.score.overall is not None
+        and current.score.overall is not None
+    ):
         overall_change = round(current.score.overall - previous.score.overall, 1)
     return AssessmentComparison(
         previous_id=previous.assessment_id,
         current_id=current.assessment_id,
         compatibility=compatibility,
-        reason=None
-        if same_profile
-        else "Scoring profile fingerprints differ; score deltas are suppressed",
+        reason=(
+            "Scoring profile fingerprints differ; score deltas are suppressed"
+            if not same_profile
+            else "Assessed categories differ; overall score delta is suppressed"
+            if not same_categories
+            else None
+        ),
         overall_change=overall_change,
         category_changes=category_changes,
         metric_changes=_metric_deltas(previous.metrics, current.metrics),

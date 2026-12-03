@@ -1,4 +1,4 @@
-import { Scorecard } from "./Scorecard";
+import { ProgressSummary } from "./ProgressSummary";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
   Activity,
@@ -364,17 +364,9 @@ export default function App() {
                   {blockingReason}
                 </p>
               )}
-              {current?.kind === "profile" && (
-                <Scorecard
-                  key={current.run_id}
-                  assessments={state.events.flatMap((event) =>
-                    event.phase === "analyze" &&
-                    event.lifecycle === "completed" &&
-                    event.analysis?.assessment_score
-                      ? [event.analysis.assessment_score]
-                      : [],
-                  )}
-                />
+              {(current?.kind === "profile" ||
+                current?.kind === "modernization") && (
+                <ProgressSummary key={current.run_id} events={state.events} />
               )}
               <div className="metrics">
                 <Metric

@@ -9,6 +9,8 @@ export interface AssessmentScore {
 }
 
 export interface AnalysisSummary {
+  spring_boot_detected?: boolean;
+  module_versions?: Record<string, Record<string, string | null>>;
   assessment_score?: AssessmentScore | null;
   java_version?: string | null;
   spring_boot_version?: string | null;

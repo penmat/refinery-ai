@@ -144,3 +144,15 @@ def test_assess_cli_retains_text_and_json_stdout(
     assessment_id = assessment["assessment_id"]
     historical = repository / f".refinery/assessments/{assessment_id}.report.json"
     assert json.loads(historical.read_text()) == assessment
+
+
+def test_missing_category_suppresses_overall_improvement(tmp_path):
+    repository = _repository(tmp_path)
+    previous = AssessmentEngine().assess(repository)
+    current = previous.model_copy(deep=True)
+    current.score.categories[Category.PLATFORM] = None
+    current.score.overall = 100
+    result = compare(previous, current)
+    assert result.overall_change is None
+    assert result.compatibility is ComparisonCompatibility.PARTIALLY_COMPATIBLE
+    assert "categories" in result.reason.lower()

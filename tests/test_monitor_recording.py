@@ -196,6 +196,8 @@ def test_analyze_summary_is_available_in_replay(tmp_path):
     assert event.analysis.model_dump(exclude={"assessment_score"}) == {
         "java_version": "11",
         "spring_boot_version": "2.7.18",
+        "module_versions": {},
+        "spring_boot_detected": False,
         "build_system": "maven",
         "frameworks": ["Spring MVC"],
     }
