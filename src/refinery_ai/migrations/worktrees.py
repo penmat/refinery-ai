@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from refinery_ai.logging import get_logger, safe_command
+from refinery_ai.migrations.commit_messages import format_commit_message
 from refinery_ai.migrations.process_safety import ownership_active, run_owned
 from refinery_ai.migrations.run_store import atomic_json, safe_owned_path, safe_state_root
 from refinery_ai.models import RecipeRecommendation, VerificationResult
@@ -154,7 +155,7 @@ class GitWorktreeManager:
                 "commit",
                 "--no-verify",
                 "-m",
-                f"Refinery: {title or step.recipe.rsplit('.', maxsplit=1)[-1]}",
+                format_commit_message(step, title),
                 env=env,
             )
             revision = self._git(workspace.path, "rev-parse", "HEAD").strip()
