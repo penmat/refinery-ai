@@ -1,3 +1,4 @@
+import json
 import os
 import time
 from pathlib import Path
@@ -19,8 +20,11 @@ def snapshot(root: Path, *modules: str, system=BuildSystem.MAVEN) -> DiscoverySn
 def report(root: Path, module=".", *, lines=(38, 62), branches=(62, 38)) -> Path:
     path = root / module / "target/site/jacoco/jacoco.xml"
     path.parent.mkdir(parents=True, exist_ok=True)
+    now = time.time_ns() // 1_000_000
     path.write_text(
-        '<report name="fixture"><package name="sample">'
+        '<report name="fixture">'
+        f'<sessioninfo id="test" start="{now}" dump="{now}"/>'
+        '<package name="sample">'
         '<counter type="LINE" missed="999" covered="999"/></package>'
         f'<counter type="LINE" missed="{lines[0]}" covered="{lines[1]}"/>'
         f'<counter type="BRANCH" missed="{branches[0]}" covered="{branches[1]}"/>'
@@ -107,7 +111,7 @@ def test_maven_instruments_only_selected_invocation_and_preserves_wrapper(tmp_pa
     with prepare_coverage(snapshot(tmp_path, "app"), original) as invocation:
         assert invocation.command[:5] == ["sh", "./app/mvnw", "-f", "app/pom.xml", "clean"]
         assert invocation.command[5].endswith(":prepare-agent")
-        assert invocation.command[6:] == ["test", "-Djacoco.append=false"]
+        assert invocation.command[6:] == ["test", "-Djacoco.append=true"]
         assert invocation.report_command[:4] == ["sh", "./app/mvnw", "-f", "app/pom.xml"]
         assert invocation.report_command[4].endswith(":report")
         assert "test" not in invocation.report_command
@@ -297,3 +301,138 @@ def test_historical_parent_baseline_is_not_instrumented_retroactively(tmp_path):
     assert commands == [["mvn", "clean", "test"]]
     saved = JournalCatalog(tmp_path, Path(".refinery")).snapshot("c" * 32)
     assert saved.run.initial_test_coverage.status == "unavailable"
+
+
+def test_branchless_module_contributes_zero_branches_to_combined_total(tmp_path):
+    from refinery_ai.test_coverage import collect_coverage
+
+    report(tmp_path, "branching", lines=(0, 10), branches=(1, 1))
+    path = report(tmp_path, "straight", lines=(0, 10))
+    path.write_text(
+        path.read_text().replace('<counter type="BRANCH" missed="62" covered="38"/>', "")
+    )
+    reading = collect_coverage(snapshot(tmp_path, "branching", "straight"), 0)
+    assert reading.line_percent == 100
+    assert reading.branch_percent == 50
+
+
+def test_unknown_xml_encoding_keeps_green_baseline_and_reports_unavailable(tmp_path):
+    from refinery_ai.migrations.baseline import _build
+    from refinery_ai.models import VerificationResult
+    from refinery_ai.monitor.journals import JournalCatalog
+
+    def verifier(repository, command, **kwargs):
+        if any(arg.endswith(":report") for arg in command):
+            path = report(repository)
+            path.write_bytes(b'<?xml version="1.0" encoding="unknown-encoding"?><report/>')
+        return VerificationResult(command=command, exit_code=0, duration_seconds=0)
+
+    ctx, value = coverage_context(tmp_path, verifier)
+    try:
+        assert _build(ctx, value, tmp_path, ["mvn", "clean", "test"], 8).green
+    finally:
+        ctx.reporter.close()
+    reading = (
+        JournalCatalog(tmp_path, Path(".refinery")).snapshot("a" * 32).run.initial_test_coverage
+    )
+    assert reading.status == "unavailable"
+
+
+def test_unrelated_corrupt_journal_does_not_disable_new_coverage(tmp_path):
+    from refinery_ai.migrations.baseline import _build
+    from refinery_ai.models import VerificationResult
+    from refinery_ai.monitor.journals import JournalCatalog
+
+    def verifier(repository, command, **kwargs):
+        if any(arg.endswith(":report") for arg in command):
+            report(repository)
+        return VerificationResult(command=command, exit_code=0, duration_seconds=0)
+
+    ctx, value = coverage_context(tmp_path, verifier)
+    (ctx.store.state_root / "migration-events" / ("d" * 32 + ".jsonl")).write_text("broken\n")
+    try:
+        assert _build(ctx, value, tmp_path, ["mvn", "clean", "test"], 8).green
+    finally:
+        ctx.reporter.close()
+    reading = (
+        JournalCatalog(tmp_path, Path(".refinery")).snapshot("a" * 32).run.initial_test_coverage
+    )
+    assert reading.status == "available"
+
+
+@pytest.mark.parametrize("missing_module", [False, True])
+def test_gradle_uses_complete_invocation_manifest_for_central_subprojects(tmp_path, missing_module):
+    from refinery_ai.models import VerificationResult
+    from refinery_ai.test_coverage import run_initial_coverage
+
+    def verifier(command):
+        if "--init-script" in command:
+            script = Path(command[command.index("--init-script") + 1])
+            paths = []
+            for module, lines in [("a", (10, 90)), ("b", (90, 10))]:
+                path = tmp_path / module / "build/reports/refinery-initial-coverage.xml"
+                paths.append(str(path))
+                if missing_module and module == "b":
+                    continue
+                source = report(tmp_path, module, lines=lines)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                source.replace(path)
+            script.with_name("reports.json").write_text(json.dumps(paths))
+        return VerificationResult(command=command, exit_code=0, duration_seconds=0)
+
+    # Neither subproject needs its own build.gradle; static discovery has no source modules.
+    result, reading = run_initial_coverage(
+        snapshot(tmp_path, system=BuildSystem.GRADLE), ["gradle", "test"], verifier
+    )
+    assert result.green
+    assert reading.status == ("unavailable" if missing_module else "available")
+    assert reading.line_percent == (None if missing_module else 50)
+
+
+def test_flat_overlapping_reports_are_not_counted_twice(tmp_path):
+    from refinery_ai.test_coverage import collect_coverage
+
+    for module in ("a", "b"):
+        path = report(tmp_path, module)
+        path.write_text(
+            path.read_text().replace(
+                '<package name="sample">', '<package name="sample"><class name="sample/Shared"/>'
+            )
+        )
+    assert collect_coverage(snapshot(tmp_path, "a", "b"), 0).status == "unavailable"
+
+
+def test_fresh_xml_with_old_execution_sessions_is_unavailable(tmp_path):
+    from refinery_ai.test_coverage import collect_coverage
+
+    started = time.time_ns()
+    path = report(tmp_path)
+    path.write_text(
+        path.read_text().replace(
+            '<sessioninfo id="test"',
+            '<sessioninfo id="old" start="1" dump="2"/><sessioninfo id="test"',
+        )
+    )
+    assert collect_coverage(snapshot(tmp_path, "."), started).status == "unavailable"
+
+
+@pytest.mark.parametrize("payload", ["[]\n", '{"child_run_id": []}\n'])
+def test_invalid_related_history_does_not_prevent_baseline_verification(tmp_path, payload):
+    from refinery_ai.migrations.baseline import _build
+    from refinery_ai.models import VerificationResult
+
+    commands = []
+
+    def verifier(repository, command, **kwargs):
+        commands.append(command)
+        return VerificationResult(command=command, exit_code=0, duration_seconds=0)
+
+    ctx, value = coverage_context(tmp_path, verifier)
+    parent = ctx.store.state_root / "modernization-events" / ("b" * 32 + ".jsonl")
+    parent.parent.mkdir(parents=True)
+    parent.write_text(payload)
+    try:
+        assert _build(ctx, value, tmp_path, ["mvn", "clean", "test"], 8).green
+    finally:
+        ctx.reporter.close()
+    assert commands == [["mvn", "clean", "test"]]

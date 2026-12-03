@@ -1,6 +1,7 @@
 """Baseline preparation and JDK verification operations for the migration graph."""
 
 import contextlib
+import json
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -16,6 +17,7 @@ from refinery_ai.migrations.execution_state import (
 from refinery_ai.migrations.run_store import safe_owned_path
 from refinery_ai.migrations.worktrees import GitWorktreeManager
 from refinery_ai.models import VerificationResult
+from refinery_ai.monitor.models import MonitorEvent
 from refinery_ai.monitor.recording import current_invocation
 from refinery_ai.test_coverage import (
     InitialCoverageStore,
@@ -175,12 +177,29 @@ def _build(
 def _previous_coverage(state_root: Path, scope: str) -> InitialTestCoverage | None:
     """Do not instrument later tests when resuming runs created before this feature."""
     directory = safe_owned_path(state_root, "migration-events")
+    related = {scope}
+    for kind in ("profile", "modernization"):
+        parent = safe_owned_path(state_root, f"{kind}-events/{scope}.jsonl")
+        if parent.is_file():
+            for line in parent.read_bytes().splitlines():
+                record = MonitorEvent.model_validate_json(line)
+                if record.child_run_id:
+                    related.add(record.child_run_id)
+    paths = []
+    for candidate in directory.glob("*.jsonl"):
+        try:
+            path = safe_owned_path(state_root, f"migration-events/{candidate.name}")
+            with path.open("rb") as stream:
+                first = json.loads(stream.readline(1024 * 1024 + 1))
+            if candidate.stem in related or first.get("parent_run_id") == scope:
+                paths.append(path)
+        except (OSError, ValueError, AttributeError):
+            if candidate.stem in related:
+                raise ValueError("Initial coverage history is unreadable") from None
     baseline_events = [
         event
-        for path in directory.glob("*.jsonl")
-        for event in read_migration_events(
-            safe_owned_path(state_root, f"migration-events/{path.name}")
-        )
+        for path in paths
+        for event in read_migration_events(path)
         if event.phase == "baseline_build" and (event.parent_run_id or event.run_id) == scope
     ]
     baseline_events.sort(key=lambda event: event.timestamp)

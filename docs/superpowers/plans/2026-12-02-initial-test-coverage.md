@@ -1,6 +1,6 @@
 # Initial Test Coverage Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Show initial measured line/branch coverage in Analyze with no additional instrumentation after the first baseline attempt.
 
@@ -34,12 +34,12 @@
 
 **Interfaces:** Produce `InitialTestCoverage`, a serializable result with status (`pending`, `available`, `unavailable`), nullable line/branch percentages, and reason. Produce helpers to prepare an invocation-only coverage command and collect its fresh XML result. The ordinary verification command remains unchanged.
 
-- [ ] Write parser tests for 62/38, weighted module totals, zero covered counters, absent branches, missing/malformed reports, stale inputs, symlinks, and aggregate overlap.
-- [ ] Run the focused tests and observe their expected failures.
-- [ ] Implement counter parsing and validation. Discover eligible module reports without silently accepting incomplete module coverage.
-- [ ] Add failing command tests for Maven wrappers/nested roots and temporary Gradle init scripts. Assert source build files are unchanged and the original command remains usable without instrumentation.
-- [ ] Implement pinned JaCoCo preparation/reporting with temporary configuration, preserving test JVM arguments. Unsupported configurations return an explicit reason.
-- [ ] Run `python -m pytest --no-cov tests/test_test_coverage.py`; require all tests passing, then commit.
+- [x] Write parser tests for 62/38, weighted module totals, zero covered counters, absent branches, missing/malformed reports, stale inputs, symlinks, and aggregate overlap.
+- [x] Run the focused tests and observe their expected failures.
+- [x] Implement counter parsing and validation. Discover eligible module reports without silently accepting incomplete module coverage.
+- [x] Add failing command tests for Maven wrappers/nested roots and temporary Gradle init scripts. Assert source build files are unchanged and the original command remains usable without instrumentation.
+- [x] Implement pinned JaCoCo preparation/reporting with temporary configuration, preserving test JVM arguments. Unsupported configurations return an explicit reason.
+- [x] Run `python -m pytest --no-cov tests/test_test_coverage.py`; require all tests passing, then commit.
 
 ### Task 2: One-time baseline execution, durable result, and monitor transport
 
@@ -47,12 +47,12 @@
 
 **Interfaces:** Migration and monitor events gain optional `initial_test_coverage: InitialTestCoverage`; run summaries expose that same optional result. The coverage service uses safe state paths keyed by parent invocation run ID, falling back to the standalone migration run ID. It records a durable attempted/unavailable marker before starting instrumentation and then saves the final result.
 
-- [ ] Add failing tests showing only the first baseline command is instrumented across JDK retries, child migrations, failed attempts, and reconstructed/resumed execution.
-- [ ] Add failure tests for unsupported build commands, unavailable coverage tooling, and interruption; ordinary baseline outcomes remain meaningful and no second coverage attempt occurs.
-- [ ] Run the focused tests and verify the failures exercise absent behavior.
-- [ ] Integrate claim/prepare/collect into baseline execution, collecting before workspace rollback. Publish pending and final results on real baseline events; preserve attempt state even when the process fails.
-- [ ] Add journal round-trip tests for available/unavailable results and compatibility with old events. Implement typed event and run-summary propagation.
-- [ ] Run `python -m pytest --no-cov tests/test_test_coverage.py tests/test_migration_runner.py tests/test_migration_recovery.py tests/test_monitor_journals.py`; require all tests passing, then commit.
+- [x] Add failing tests showing only the first baseline command is instrumented across JDK retries, child migrations, failed attempts, and reconstructed/resumed execution.
+- [x] Add failure tests for unsupported build commands, unavailable coverage tooling, and interruption; ordinary baseline outcomes remain meaningful and no second coverage attempt occurs.
+- [x] Run the focused tests and verify the failures exercise absent behavior.
+- [x] Integrate claim/prepare/collect into baseline execution, collecting before workspace rollback. Publish pending and final results on real baseline events; preserve attempt state even when the process fails.
+- [x] Add journal round-trip tests for available/unavailable results and compatibility with old events. Implement typed event and run-summary propagation.
+- [x] Run `python -m pytest --no-cov tests/test_test_coverage.py tests/test_migration_runner.py tests/test_migration_recovery.py tests/test_monitor_journals.py`; require all tests passing, then commit.
 
 ### Task 3: Analyze presentation and packaged UI
 
@@ -60,13 +60,30 @@
 
 **Interfaces:** Add the TypeScript coverage result to `MonitorEvent` and `Run`; a shared selector chooses the initial child result. A shared coverage component renders the two readings and concise unavailable/pending reasons in Analyze node/details, separately from score comparisons.
 
-- [ ] Add failing tests for exact 62%/38% labels, 0%, partial availability, historical absence, awaiting-baseline state, and preservation through later analysis visits and snapshot reload.
-- [ ] Run the focused Vitest tests and observe expected failures.
-- [ ] Implement the shared selector/component and integrate Analyze node/details. Adjust node sizing to keep coverage visible without overlap.
-- [ ] Run monitor tests, typecheck, and production build; inspect the rendered Analyze view if browser tooling is available without disturbing running services.
-- [ ] Run Python lint/format/type checks and the relevant regression suite; resolve new failures and record any pre-existing failures separately.
-- [ ] Use the Superpowers review and verification workflows, address findings, and commit the final changes including packaged assets. Keep the isolated worktree for review; do not merge into the original checkout.
+- [x] Add failing tests for exact 62%/38% labels, 0%, partial availability, historical absence, awaiting-baseline state, and preservation through later analysis visits and snapshot reload.
+- [x] Run the focused Vitest tests and observe expected failures.
+- [x] Implement the shared selector/component and integrate Analyze node/details. Adjust node sizing to keep coverage visible without overlap.
+- [x] Run monitor tests, typecheck, and production build; inspect the rendered Analyze view if browser tooling is available without disturbing running services.
+- [x] Run Python lint/format/type checks and the relevant regression suite; resolve new failures and record any pre-existing failures separately.
+- [x] Use the Superpowers review and verification workflows, address findings, and commit the final changes including packaged assets. Keep the isolated worktree for review; do not merge into the original checkout.
 
 ## Execution
 
 Native execution is recommended: these three tasks share a small set of interfaces, and one implementer can carry them through with a final independent branch review. No deployment, merge, or application test generation is part of this plan.
+
+## Completion evidence
+
+Implemented in the isolated managed worktree; the original checkout was not modified.
+Independent review identified seven important findings, all addressed in one test-driven
+fix pass: Maven JVM fork accumulation, branchless module totals, central Gradle module
+discovery, overlapping reports, unknown XML encodings, unrelated corrupt journals,
+and resumed-generation pending state. No findings were deferred.
+
+Final validation: 953 Python tests passed, 1 skipped; 61 UI tests passed;
+production build, mypy (157 files), Ruff lint, changed-file formatting, and
+`git diff --check` passed. The full Python suite used a non-secret placeholder
+API credential for mocked client construction and permitted localhost sockets.
+Repository-wide formatting still reports the same 27 unchanged files as the base.
+Real isolated Maven and Gradle runs verified coverage, including separate JVM forks
+and centrally configured Gradle subprojects. Analyze node and details were visually
+checked with the 62% / 38% fixture. The worktree is retained without merge or push.

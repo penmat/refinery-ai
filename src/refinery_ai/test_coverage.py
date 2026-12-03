@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import time
@@ -20,6 +21,49 @@ from refinery_ai.models import BuildSystem, DiscoverySnapshot, VerificationResul
 JACOCO_VERSION = "0.8.15"
 JACOCO_PLUGIN = f"org.jacoco:jacoco-maven-plugin:{JACOCO_VERSION}"
 
+GRADLE_COVERAGE_SCRIPT = """
+import org.gradle.testing.jacoco.tasks.JacocoReport
+def measuredProjects = []
+gradle.projectsEvaluated {
+  gradle.rootProject.allprojects.each { p ->
+    if (p.plugins.hasPlugin('java')) {
+      p.apply plugin: 'jacoco'
+      p.jacoco.toolVersion = '__VERSION__'
+      def test = p.tasks.getByName('test')
+      test.jacoco.enabled = true
+      test.jacoco.destinationFile = new File(p.buildDir, 'refinery-initial-coverage.exec')
+      def report = p.tasks.create('refineryInitialCoverageReport', JacocoReport)
+      report.executionData.setFrom(test.jacoco.destinationFile)
+      report.classDirectories.setFrom(p.sourceSets.main.output.classesDirs)
+      report.sourceDirectories.setFrom(p.sourceSets.main.allSource.srcDirs)
+      def output = new File(p.buildDir, 'reports/refinery-initial-coverage.xml')
+      if (report.reports.xml.hasProperty('required')) {
+        report.reports.xml.required.set(true)
+        report.reports.xml.outputLocation.set(output)
+        report.reports.html.required.set(false)
+        report.reports.csv.required.set(false)
+      } else {
+        report.reports.xml.enabled = true
+        report.reports.xml.destination = output
+        report.reports.html.enabled = false
+        report.reports.csv.enabled = false
+      }
+      test.finalizedBy(report)
+      measuredProjects.add([project: p, output: output])
+    }
+  }
+}
+gradle.buildFinished {
+  def paths = measuredProjects.findAll { entry ->
+    def main = entry.project.sourceSets.main
+    !main.allJava.files.empty || main.output.classesDirs.files.any { directory ->
+      !entry.project.fileTree(directory).matching { include '**/*.class' }.files.empty
+    }
+  }.collect { it.output.absolutePath }
+  new File(__MANIFEST__).text = groovy.json.JsonOutput.toJson(paths)
+}
+"""
+
 
 class CoverageUnavailable(ValueError):
     """The existing test command cannot safely be instrumented."""
@@ -29,6 +73,7 @@ class CoverageUnavailable(ValueError):
 class CoverageInvocation:
     command: list[str]
     report_command: list[str] | None = None
+    report_manifest: Path | None = None
 
 
 @contextmanager
@@ -41,6 +86,8 @@ def prepare_coverage(
     if "test" not in command or any("skip" in arg.lower() for arg in command):
         raise CoverageUnavailable("Coverage requires an enabled test command.")
     if snapshot.build_system == BuildSystem.MAVEN and executable in {"mvn", "mvnw"}:
+        if "clean" not in command:
+            raise CoverageUnavailable("Maven coverage requires a clean baseline test command.")
         index = command.index("test")
         # prepare-agent sets argLine within this Maven invocation. It preserves
         # existing JVM arguments; builds that override it yield an unavailable report.
@@ -48,7 +95,7 @@ def prepare_coverage(
             *command[:index],
             f"{JACOCO_PLUGIN}:prepare-agent",
             *command[index:],
-            "-Djacoco.append=false",
+            "-Djacoco.append=true",
         ]
         reporting = [arg for arg in command if arg not in {"clean", "test"}]
         yield CoverageInvocation(instrumented, [*reporting, f"{JACOCO_PLUGIN}:report"])
@@ -56,24 +103,16 @@ def prepare_coverage(
     if snapshot.build_system == BuildSystem.GRADLE and executable in {"gradle", "gradlew"}:
         with TemporaryDirectory(prefix="refinery-coverage-") as directory:
             script = Path(directory) / "coverage.gradle"
+            manifest = Path(directory) / "reports.json"
             script.write_text(
-                "import org.gradle.api.tasks.testing.Test\n"
-                "import org.gradle.testing.jacoco.tasks.JacocoReport\n"
-                "allprojects { p ->\n"
-                "  p.plugins.withId('java') {\n"
-                "    p.apply plugin: 'jacoco'\n"
-                f"    p.jacoco.toolVersion = '{JACOCO_VERSION}'\n"
-                "    p.tasks.withType(Test).all { t -> t.jacoco.enabled = true }\n"
-                "    p.tasks.withType(JacocoReport).all { r ->\n"
-                "      if (r.reports.xml.hasProperty('required')) {\n"
-                "        r.reports.xml.required.set(true)\n"
-                "      } else { r.reports.xml.enabled = true }\n"
-                "    }\n"
-                "    p.tasks.getByName('test').finalizedBy(p.tasks.getByName('jacocoTestReport'))\n"
-                "  }\n"
-                "}\n"
+                GRADLE_COVERAGE_SCRIPT.replace("__VERSION__", JACOCO_VERSION).replace(
+                    "__MANIFEST__", json.dumps(str(manifest)).replace("$", "\\$")
+                )
             )
-            yield CoverageInvocation([*command, "--init-script", str(script), "--rerun-tasks"])
+            yield CoverageInvocation(
+                [*command, "--init-script", str(script), "--rerun-tasks"],
+                report_manifest=manifest,
+            )
         return
     raise CoverageUnavailable("Coverage is unavailable for this build command.")
 
@@ -142,7 +181,9 @@ def run_initial_coverage(
     command: list[str],
     run: Callable[[list[str]], VerificationResult],
 ) -> tuple[VerificationResult, InitialTestCoverage]:
-    if not any(module.java_files for module in snapshot.modules):
+    if snapshot.build_system != BuildSystem.GRADLE and not any(
+        module.java_files for module in snapshot.modules
+    ):
         return run(command), unavailable("No Java source modules were found for coverage.")
     try:
         with prepare_coverage(snapshot, command) as invocation:
@@ -159,7 +200,16 @@ def run_initial_coverage(
                     return result, unavailable("The coverage report could not be generated.")
                 if not reported.green:
                     return result, unavailable("The coverage report could not be generated.")
-            return result, collect_coverage(snapshot, started)
+            paths = None
+            if invocation.report_manifest is not None:
+                try:
+                    data = json.loads(invocation.report_manifest.read_text())
+                    if not isinstance(data, list) or not all(isinstance(p, str) for p in data):
+                        raise ValueError("Invalid coverage report manifest")
+                    paths = [Path(p).relative_to(snapshot.repository) for p in data]
+                except (OSError, ValueError, TypeError):
+                    return result, unavailable("The Gradle coverage report list is unavailable.")
+            return result, collect_coverage(snapshot, started, report_paths=paths)
     except (CoverageUnavailable, OSError) as error:
         return run(command), unavailable(str(error))
 
@@ -175,7 +225,9 @@ def _confined(root: Path, relative: Path) -> Path:
     return path
 
 
-def collect_coverage(snapshot: DiscoverySnapshot, started_ns: int) -> InitialTestCoverage:
+def collect_coverage(
+    snapshot: DiscoverySnapshot, started_ns: int, *, report_paths: list[Path] | None = None
+) -> InitialTestCoverage:
     """Use module-local report totals, never aggregate plus constituent reports."""
     suffix = (
         Path("target/site/jacoco/jacoco.xml")
@@ -183,13 +235,20 @@ def collect_coverage(snapshot: DiscoverySnapshot, started_ns: int) -> InitialTes
         else Path("build/reports/jacoco/test/jacocoTestReport.xml")
     )
     modules = {module.path for module in snapshot.modules if module.java_files}
-    if not modules:
+    paths = (
+        report_paths
+        if report_paths is not None
+        else [module / suffix for module in sorted(modules)]
+    )
+    if not paths:
         return unavailable("No Java source modules were found for coverage.")
+    if len(paths) != len(set(paths)):
+        return unavailable("Coverage reports overlap.")
     totals = {"LINE": [0, 0], "BRANCH": [0, 0]}
-    absent: set[str] = set()
+    seen_classes: set[str] = set()
     try:
-        for module in sorted(modules):
-            path = _confined(snapshot.repository, module / suffix)
+        for relative in paths:
+            path = _confined(snapshot.repository, relative)
             if not path.is_file() or path.stat().st_mtime_ns < started_ns:
                 return unavailable("A fresh coverage report is missing for one or more modules.")
             if path.stat().st_size > 10 * 1024 * 1024:
@@ -200,10 +259,20 @@ def collect_coverage(snapshot: DiscoverySnapshot, started_ns: int) -> InitialTes
             root = ET.fromstring(data)
             if root.tag != "report" or root.find("group") is not None:
                 raise ValueError("Expected a module-local coverage report")
+            sessions = root.findall("sessioninfo")
+            if not sessions or any(
+                int(s.attrib["start"]) < started_ns // 1_000_000 for s in sessions
+            ):
+                return unavailable(
+                    "Coverage execution data is missing or predates the initial test run."
+                )
+            classes = {c.attrib["name"] for c in root.findall("package/class")}
+            if seen_classes.intersection(classes):
+                return unavailable("Coverage reports contain overlapping classes.")
+            seen_classes.update(classes)
             for kind in totals:
                 counters = root.findall(f"counter[@type='{kind}']")
                 if not counters:
-                    absent.add(kind)
                     continue
                 if len(counters) != 1:
                     raise ValueError("Duplicate coverage counters")
@@ -211,14 +280,12 @@ def collect_coverage(snapshot: DiscoverySnapshot, started_ns: int) -> InitialTes
                 if any(value < 0 for value in counts):
                     raise ValueError("Negative coverage counters")
                 totals[kind] = [a + b for a, b in zip(totals[kind], counts, strict=True)]
-    except (OSError, ValueError, KeyError, ET.ParseError):
+    except (OSError, ValueError, KeyError, LookupError, ET.ParseError):
         return unavailable("Coverage report is malformed, unsafe, or unreadable.")
     values: dict[str, float | None] = {}
     reasons = []
     for kind, (missed, covered) in totals.items():
-        values[kind] = (
-            100 * covered / (missed + covered) if kind not in absent and missed + covered else None
-        )
+        values[kind] = 100 * covered / (missed + covered) if missed + covered else None
         if values[kind] is None:
             reasons.append(f"No measurable {kind.lower()} coverage was reported.")
     return InitialTestCoverage(

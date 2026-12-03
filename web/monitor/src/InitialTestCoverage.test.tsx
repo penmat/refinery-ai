@@ -38,6 +38,38 @@ const child: Run = {
   },
 };
 
+it("shows current pending coverage after a failed generation resumes", () => {
+  const state = applyEvents(emptyState(), [
+    {
+      ...event,
+      initial_test_coverage: {
+        status: "pending",
+        line_percent: null,
+        branch_percent: null,
+        reason: "Awaiting initial tests.",
+      },
+    },
+    {
+      ...event,
+      event_id: "failed",
+      sequence: 2,
+      phase: "run",
+      lifecycle: "failed",
+    },
+    {
+      ...event,
+      event_id: "resumed",
+      execution_id: "resumed",
+      sequence: 3,
+      generation: 1,
+    },
+  ]);
+  expect(selectInitialCoverage(state, []).status).toBe("pending");
+  expect(selectInitialCoverage(state, [child])).toEqual(
+    child.initial_test_coverage,
+  );
+});
+
 it("renders the initial percentages without comparisons", () => {
   render(<InitialTestCoverage coverage={child.initial_test_coverage!} />);
   expect(screen.getByText("Line coverage: 62%")).toBeTruthy();

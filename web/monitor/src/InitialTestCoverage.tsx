@@ -22,12 +22,15 @@ export function selectInitialCoverage(
     readings.find((item) => item.status !== "pending") ??
     readings[0] ??
     state.events.find((e) => e.initial_test_coverage)?.initial_test_coverage;
-  const ended = state.events.some(
-    (e) =>
-      (["run", "finish_run"].includes(e.phase) &&
-        ["completed", "failed", "cancelled"].includes(e.lifecycle)) ||
-      ["failed", "cancelled"].includes(e.lifecycle),
-  );
+  const generation = Math.max(0, ...state.events.map((e) => e.generation));
+  const ended = state.events
+    .filter((e) => e.generation === generation)
+    .some(
+      (e) =>
+        (["run", "finish_run"].includes(e.phase) &&
+          ["completed", "failed", "cancelled"].includes(e.lifecycle)) ||
+        ["failed", "cancelled"].includes(e.lifecycle),
+    );
   if (reading && (reading.status !== "pending" || !ended)) return reading;
   return {
     status: "unavailable",
