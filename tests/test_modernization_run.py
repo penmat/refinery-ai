@@ -79,7 +79,7 @@ def test_repeated_noop_stops_before_cycle_limit(tmp_path):
         migrate=migrate,
     )
     result = runner.run(plan.plan_id, apply=True, max_cycles=4)
-    assert "Repeated" in result.message
+    assert "Automation stopped" in result.message
     assert len(calls) == 1
 
 

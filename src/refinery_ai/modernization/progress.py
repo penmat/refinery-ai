@@ -18,9 +18,15 @@ from refinery_ai.modernization.models import (
 
 class ObjectiveProgress(Contract):
     objective_id: str
-    status: Literal["pending", "satisfied", "blocked", "advisory"] = "pending"
+    status: Literal["pending", "satisfied", "blocked", "advisory", "deferred"] = "pending"
     reason: str = ""
     evidence: list[str] = Field(default_factory=list)
+
+
+class StalledObjective(Contract):
+    definition: str
+    complete_attempt: bool
+    previous_run_id: str | None = None
 
 
 class ModernizationProgress(Contract):
@@ -33,6 +39,8 @@ class ModernizationProgress(Contract):
     cycles: int = 0
     pending_child: str | None = None
     previous_batch: list[str] = Field(default_factory=list)
+    stalled_objectives: dict[str, StalledObjective] = Field(default_factory=dict)
+    last_completed_child_run_id: str | None = None
     supplement_ids: list[str] = Field(default_factory=list)
     followup_attempts: list[str] = Field(default_factory=list)
     followup_pending: str | None = None
@@ -50,7 +58,7 @@ def check_objectives(
     availability = {a.analyzer: a.status for a in evidence.analysis}
     result = []
     for objective in intent.objectives:
-        status: Literal["pending", "satisfied", "blocked", "advisory"] = "pending"
+        status: Literal["pending", "satisfied", "blocked", "advisory", "deferred"] = "pending"
         reason = "Completion predicate is not satisfied"
         predicate = objective.completion
         if objective.disposition == "advisory":

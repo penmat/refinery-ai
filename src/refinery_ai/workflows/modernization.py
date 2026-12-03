@@ -27,6 +27,13 @@ from refinery_ai.modernization.runner import (
     ModernizationRunResult,
     ModernizationRunStore,
 )
+from refinery_ai.modernization.stalled import (
+    DEFERRED_COMPLETION,
+    apply_stalled_objectives,
+    blocking_message,
+    describe_objectives,
+    record_stalled_batch,
+)
 from refinery_ai.modernization.transformations import execution_identity
 from refinery_ai.monitor.findings import save_run_findings
 from refinery_ai.monitor.migration_details import describe_migrations
@@ -112,6 +119,9 @@ def run_modernization_graph(
             if intent and intent.mode == "full"
             else []
         )
+        if status == "completed" and any(p.status == "deferred" for p in reported):
+            status = "needs_review"
+            message = DEFERRED_COMPLETION
         if status == "completed" and intent is not None and intent.mode == "full":
             unresolved = any(f["status"] != "fixed" for f in findings) or bool(fresh_limitations)
             if unresolved:
@@ -135,9 +145,7 @@ def run_modernization_graph(
                     ]
                 )
             ),
-            objectives=[
-                {"id": p.objective_id, "status": p.status, "reason": p.reason} for p in reported
-            ],
+            objectives=describe_objectives(intent, progress, reported, latest_evidence),
             followup_plans=progress.supplement_ids if progress else [],
             findings=findings,
         )
@@ -170,8 +178,9 @@ def run_modernization_graph(
             # The child owns recovery, verified receipts and publication reconciliation.
             return {"child": progress.pending_child, "route": "migrate", "evidence": evidence}
         progress.objectives = check_objectives(intent, evidence, runner.receipts(progress))
+        apply_stalled_objectives(intent, progress, progress.objectives)
         store.save(progress)
-        if all(p.status in {"satisfied", "advisory"} for p in progress.objectives):
+        if all(p.status in {"satisfied", "advisory", "deferred"} for p in progress.objectives):
             if runner.needs_followup(intent, evidence, progress):
                 if progress.cycles >= max_cycles:
                     return {
@@ -187,8 +196,11 @@ def run_modernization_graph(
             if (final.revision, final.build_fingerprint, final.source_fingerprint) != observed:
                 raise ValueError("Inputs changed during final verification; regenerate plan")
             progress.objectives = check_objectives(intent, final, runner.receipts(progress))
+            apply_stalled_objectives(intent, progress, progress.objectives)
             store.save(progress)
-            if not all(p.status in {"satisfied", "advisory"} for p in progress.objectives):
+            if not all(
+                p.status in {"satisfied", "advisory", "deferred"} for p in progress.objectives
+            ):
                 return {
                     "result": finish("Final objective verification is incomplete"),
                     "evidence": final,
@@ -229,7 +241,7 @@ def run_modernization_graph(
             return {"route": "analyze"}
         assert progress is not None
         if all(
-            p.status in {"satisfied", "advisory"} for p in progress.objectives
+            p.status in {"satisfied", "advisory", "deferred"} for p in progress.objectives
         ) and runner.needs_followup(intent, state["evidence"], progress):
             assert root_intent is not None
             report_progress("Planning follow-up repairs for remaining findings")
@@ -240,10 +252,16 @@ def run_modernization_graph(
         )
         assert isinstance(report.plan, RecipePlan)
         if not report.plan.recommendations:
-            return {"result": finish("No executable batch while objectives remain unsatisfied")}
+            return {"result": finish(blocking_message(intent, progress, state["evidence"]))}
         identity = [execution_identity(s) for s in report.plan.recommendations]
         if identity == progress.previous_batch:
-            return {"result": finish("Repeated batch without measurable objective progress")}
+            record_stalled_batch(intent, progress, report.plan.recommendations)
+            store.save(progress)
+            report_progress(
+                "Repeated migrations were set aside; continuing independent work. "
+                "Open Findings after the run for unresolved objectives."
+            )
+            return {"route": "analyze"}
         progress.child_ids.append(report.run_id)
         progress.cycles += 1
         progress.pending_child = report.run_id
@@ -291,6 +309,7 @@ def run_modernization_graph(
             progress.build_fingerprint = evidence.build_fingerprint
             progress.source_fingerprint = evidence.source_fingerprint
         progress.pending_child = None
+        progress.last_completed_child_run_id = result.run_id
         store.save(progress)
         return {"child_run_id": result.run_id}
 
