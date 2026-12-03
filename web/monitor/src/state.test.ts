@@ -59,12 +59,12 @@ describe("execution history", () => {
       ),
     ).toBe("failed");
   });
-  it("marks a completed node requiring review as needing attention", () => {
+  it("marks a completed node requiring review separately from failure", () => {
     const state = applyEvents(emptyState(), [
       event(1),
       event(2, { lifecycle: "completed", outcome: "needs_review" }),
     ]);
-    expect(nodeStatus(state, "verify_candidate")).toBe("needs attention");
+    expect(nodeStatus(state, "verify_candidate")).toBe("review required");
   });
   it("does not invent tokens, cost, elapsed completion or worker liveness", () => {
     const state = applyEvents(emptyState(), [event(1)]);
@@ -273,4 +273,38 @@ it("keeps progress within its active visit and preserves replay history", () => 
     event(3, { execution_id: "visit2", generation: 1 }),
   ]);
   expect(resumed.visits.visit2.progress_message).toBeNull();
+});
+
+it("distinguishes verified completion with findings from blocked review and execution failure", () => {
+  const completed = event(1, {
+    phase: "analyze",
+    lifecycle: "completed",
+    outcome: "needs_review",
+    failure_reason:
+      "Executable objectives verified; remaining findings require review",
+  });
+  expect(nodeStatus(applyEvents(emptyState(), [completed]), "analyze")).toBe(
+    "completed with findings",
+  );
+  expect(
+    summarize(applyEvents(emptyState(), [{ ...completed, phase: "run" }]))
+      .status,
+  ).toBe("completed_with_findings");
+  expect(
+    summarize(
+      applyEvents(emptyState(), [
+        {
+          ...completed,
+          phase: "run",
+          failure_reason: "Final build/tests did not pass",
+        },
+      ]),
+    ).status,
+  ).toBe("review_required");
+  expect(
+    nodeStatus(
+      applyEvents(emptyState(), [{ ...completed, lifecycle: "failed" }]),
+      "analyze",
+    ),
+  ).toBe("failed");
 });

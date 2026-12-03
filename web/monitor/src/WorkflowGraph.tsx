@@ -26,6 +26,7 @@ import {
 import {
   label,
   nodeStatus,
+  outcomeLabel,
   nodeMigrationContext,
   type State,
   type Topology,
@@ -35,7 +36,7 @@ import "@xyflow/react/dist/style.css";
 function WorkflowNode({ data }: NodeProps) {
   const status = typeof data.status === "string" ? data.status : null;
   const Icon =
-    status === "completed"
+    status === "completed" || status === "completed with findings"
       ? Check
       : status === "unconfirmed"
         ? HelpCircle
@@ -68,7 +69,9 @@ function WorkflowNode({ data }: NodeProps) {
       {status !== null && (
         <div className="node-meta">
           <span>
-            {status === "unconfirmed" ? "Started · status unconfirmed" : status}
+            {status === "unconfirmed"
+              ? "Started · status unconfirmed"
+              : outcomeLabel(status)}
           </span>
           {Number(data.visits) > 0 && (
             <span>
