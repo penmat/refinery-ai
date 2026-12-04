@@ -91,7 +91,12 @@ class OpenRewriteAdapter:
             if not result.green or not apply:
                 return result
             try:
-                changes = prepare_documentation_edits(root, documentation)
+                changes = prepare_documentation_edits(
+                    root,
+                    documentation,
+                    after_rewrite=True,
+                    migrate_jakarta=bool((options or {}).get("migrateJakarta")),
+                )
             except (ValueError, OSError) as error:
                 return result.model_copy(update={"exit_code": 1, "stderr": str(error)})
             originals = {path: path.read_text() for path in changes}

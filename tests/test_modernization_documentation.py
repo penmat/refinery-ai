@@ -47,7 +47,7 @@ def test_plan_freezes_compatible_version_and_preserves_metadata(tmp_path):
     assert step.documentation["generator_version"] == "6.6.0"
     edit = step.documentation["sources"][0]
     assert edit["before"] == FIXTURE.read_text()
-    assert "new OpenAPI().info(getApiInfo())" in edit["after"]
+    assert "new io.swagger.v3.oas.models.OpenAPI().info(getApiInfo())" in edit["after"]
     assert "REST Petclinic backend Api Documentation" in edit["after"]
     assert "Vitaliy Fedoriv" in edit["after"]
     assert "http://www.apache.org/licenses/LICENSE-2.0" in edit["after"]

@@ -1,0 +1,70 @@
+{
+  "project": "flight",
+  "original_commit": "70b0d9fee1e78a5df7bdebe388430756cfa1956f",
+  "repository_url": "https://github.com/sameerean/flight-booking",
+  "extraction": "Literal Spring mapping annotations from git show at original_commit; comments excluded, class and method paths combined, explicit HTTP verbs retained.",
+  "source_sha256": {
+    "src/main/java/com/dxbair/services/flightbooking/airport/AirportController.java": "feb2427a390766edd9b3b3f2b42ab1c40e101546fd1fb8045cebe1ef7b1363da",
+    "src/main/java/com/dxbair/services/flightbooking/booking/BookingController.java": "cf897f5228a8e418f61e48a3ac1e64f1f92c0ef45a8b4af629253e9a12edbcdc",
+    "src/main/java/com/dxbair/services/flightbooking/flight/FlightController.java": "c9c2170029d8f041bdbef9a8db8f3ae382469f26d1ba3773e5ba085f5596e5d0",
+    "src/main/java/com/dxbair/services/flightbooking/passenger/PassengerController.java": "c5d575c91130f2c4ad65abe43d87aad9f424c3ea1a9feb8992ac07fc49b4269f"
+  },
+  "controllers": [
+    "com.dxbair.services.flightbooking.airport.AirportController",
+    "com.dxbair.services.flightbooking.booking.BookingController",
+    "com.dxbair.services.flightbooking.flight.FlightController",
+    "com.dxbair.services.flightbooking.passenger.PassengerController"
+  ],
+  "routes": [
+    "GET /airports",
+    "GET /airports/{iata-code}",
+    "GET /bookings",
+    "GET /bookings/{bookingId}",
+    "GET /flights",
+    "GET /flights/{flight-id}",
+    "GET /passengers",
+    "GET /passengers/{passenger-id}"
+  ],
+  "operations": [
+    {
+      "route": "GET /airports",
+      "controller": "com.dxbair.services.flightbooking.airport.AirportController",
+      "source": "src/main/java/com/dxbair/services/flightbooking/airport/AirportController.java"
+    },
+    {
+      "route": "GET /airports/{iata-code}",
+      "controller": "com.dxbair.services.flightbooking.airport.AirportController",
+      "source": "src/main/java/com/dxbair/services/flightbooking/airport/AirportController.java"
+    },
+    {
+      "route": "GET /bookings",
+      "controller": "com.dxbair.services.flightbooking.booking.BookingController",
+      "source": "src/main/java/com/dxbair/services/flightbooking/booking/BookingController.java"
+    },
+    {
+      "route": "GET /bookings/{bookingId}",
+      "controller": "com.dxbair.services.flightbooking.booking.BookingController",
+      "source": "src/main/java/com/dxbair/services/flightbooking/booking/BookingController.java"
+    },
+    {
+      "route": "GET /flights",
+      "controller": "com.dxbair.services.flightbooking.flight.FlightController",
+      "source": "src/main/java/com/dxbair/services/flightbooking/flight/FlightController.java"
+    },
+    {
+      "route": "GET /flights/{flight-id}",
+      "controller": "com.dxbair.services.flightbooking.flight.FlightController",
+      "source": "src/main/java/com/dxbair/services/flightbooking/flight/FlightController.java"
+    },
+    {
+      "route": "GET /passengers",
+      "controller": "com.dxbair.services.flightbooking.passenger.PassengerController",
+      "source": "src/main/java/com/dxbair/services/flightbooking/passenger/PassengerController.java"
+    },
+    {
+      "route": "GET /passengers/{passenger-id}",
+      "controller": "com.dxbair.services.flightbooking.passenger.PassengerController",
+      "source": "src/main/java/com/dxbair/services/flightbooking/passenger/PassengerController.java"
+    }
+  ]
+}

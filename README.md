@@ -115,6 +115,20 @@ existing repair backend. Broad recipes with floating dependency selectors are
 excluded. Source execution currently supports inspected `UseTextBlocks` and
 `UseListOf` recipes; unsupported recommendations remain advisory.
 
+Full-mode Springfox migration preserves recognized API metadata, package/Ant-path
+selection, and legacy Swagger annotations when upgrading to Boot 3.5/Springdoc
+2.8. It supports the Flight Booking and Newbee Mall API configuration forms,
+including Newbee's ignored argument types and optional token header. Unknown
+configuration or annotation members remain explicit blockers. Existing saved
+documentation plans retain their original conversion rules; generate a fresh
+plan to use the expanded conversion.
+
+Run the real MVC documentation regression fixtures with
+`uv run python evals/verify_swagger_documentation.py --offline` after caching the
+Maven dependencies (omit `--offline` to allow downloads). The harness requests
+`/v3/api-docs` and checks metadata, routes and parameters; its isolated controller
+fixtures do not verify application databases or business behavior.
+
 A blocked required target prevents execution. Missing optional analyzers produce
 a plan with reduced coverage; losing an analyzer needed to prove an executable
 objective leaves the run incomplete. Completion requires every executable

@@ -46,7 +46,31 @@ def code_only(source: str) -> str:
     )
 
 
-def convert_source(source: str) -> str:
+def convert_source(source: str, *, version: int = 1) -> str:
+    """Dispatch saved conversion semantics; unversioned plans remain version one."""
+    if version == 1:
+        return _convert_source_v1(source)
+    if version != 2:
+        raise ValueError("Unknown documentation converter version")
+    from refinery_ai.documentation_annotations import convert_annotations
+    from refinery_ai.documentation_config import convert_configuration
+    from refinery_ai.documentation_java import code_only as current_code
+
+    result = source
+    if "springfox." in current_code(source):
+        result = convert_configuration(source)
+    result = convert_annotations(result)
+    return _convert_springdoc_references(
+        result,
+        additional=(
+            "org.springdoc.core.properties.SpringDocConfigProperties",
+            "org.springdoc.core.customizers.OperationCustomizer",
+        ),
+        version=2,
+    )
+
+
+def _convert_source_v1(source: str) -> str:
     """Only convert recognized MVC shapes; never delete an entire configuration."""
     result = source
     if "springfox." in code_only(result):
@@ -153,6 +177,15 @@ def convert_source(source: str) -> str:
             )
         ):
             raise ValueError("Unsupported remaining Springfox configuration")
+    return _convert_springdoc_references(result)
+
+
+def _convert_springdoc_references(
+    result: str, additional: tuple[str, ...] = (), *, version: int = 1
+) -> str:
+    mask = code_only
+    if version == 2:
+        from refinery_ai.documentation_java import code_only as mask
     replacements = {
         "org.springdoc.core.GroupedOpenApi": "org.springdoc.core.models.GroupedOpenApi",
         "org.springdoc.core.SpringDocUtils": "org.springdoc.core.utils.SpringDocUtils",
@@ -160,8 +193,11 @@ def convert_source(source: str) -> str:
             "org.springdoc.core.annotations.ParameterObject"
         ),
     }
-    masked = code_only(result)
-    for match in reversed(list(re.finditer(r"org\.springdoc\.[\w.*]+", masked))):
+    masked = mask(result)
+    pattern = r"org\.springdoc\.[\w.*]+"
+    if version == 2:
+        pattern = r"(?<![\w.$])" + pattern
+    for match in reversed(list(re.finditer(pattern, masked))):
         reference = match.group()
         old = next(
             (
@@ -179,16 +215,18 @@ def convert_source(source: str) -> str:
                 + result[match.end() :]
             )
         elif not any(
-            reference == name or reference.startswith(name + ".") for name in replacements.values()
+            reference == name or reference.startswith(name + ".")
+            for name in (*replacements.values(), *additional)
         ):
             raise ValueError("Unsupported Springdoc API requires a separate migration")
-    if "springfox." in code_only(result) or "io.swagger.annotations." in code_only(result):
+    if "springfox." in mask(result) or "io.swagger.annotations." in mask(result):
         raise ValueError("Unsupported remaining legacy Swagger annotations")
     return result
 
 
 class SourceEdit(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    converter_version: Literal[1, 2] = 1
     path: str
     before: str
     after: str
@@ -203,14 +241,17 @@ class SourceEdit(BaseModel):
             or p.suffix != ".java"
         ):
             raise ValueError("Documentation source path must be within src/main/java")
-        if self.before == self.after or convert_source(self.before) != self.after:
+        if (
+            self.before == self.after
+            or convert_source(self.before, version=self.converter_version) != self.after
+        ):
             raise ValueError("Documentation source edit is not the bounded conversion")
         return self
 
 
 class DocumentationPlan(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     stack: Literal["springfox", "springdoc1"]
     target_boot: str
     springdoc_version: str
@@ -230,10 +271,18 @@ class DocumentationPlan(BaseModel):
             raise ValueError("Documentation version provenance does not match the selected release")
         if len({s.path for s in self.sources}) != len(self.sources):
             raise ValueError("Duplicate source edits")
+        if any(s.converter_version != self.schema_version for s in self.sources):
+            raise ValueError("Source converter version differs from documentation plan")
         return self
 
 
-def prepare_documentation_edits(root: Path, payload: dict[str, Any]) -> dict[Path, str]:
+def prepare_documentation_edits(
+    root: Path,
+    payload: dict[str, Any],
+    *,
+    after_rewrite: bool = False,
+    migrate_jakarta: bool = False,
+) -> dict[Path, str]:
     """Validate every edit before writing; preserve Boot changes already made by OpenRewrite."""
     import xml.etree.ElementTree as ET
 
@@ -247,15 +296,48 @@ def prepare_documentation_edits(root: Path, payload: dict[str, Any]) -> dict[Pat
             raise ValueError("Documentation source path escapes the repository")
         current = path.read_text()
         if current not in {edit.before, edit.after}:
-            raise ValueError(f"Documentation source changed since planning: {edit.path}")
-        if current != edit.after:
-            changes[path] = edit.after
+            from refinery_ai.documentation_composition import matches_rewritten_source
+
+            if not (
+                plan.schema_version == 2
+                and after_rewrite
+                and any(
+                    matches_rewritten_source(saved, current, migrate_jakarta=migrate_jakarta)
+                    for saved in (edit.before, edit.after)
+                )
+            ):
+                raise ValueError(f"Documentation source changed since planning: {edit.path}")
+            converted = convert_source(current, version=2)
+            if not matches_rewritten_source(edit.after, converted, migrate_jakarta=migrate_jakarta):
+                raise ValueError(f"Documentation rewrite composition differs: {edit.path}")
+        else:
+            converted = edit.after
+        if current != converted:
+            changes[path] = converted
     known = {edit.path for edit in plan.sources}
+    if plan.schema_version == 2:
+        from refinery_ai.documentation_ownership import validate_documentation_ownership
+
+        validate_documentation_ownership(
+            {
+                path.relative_to(root).as_posix(): path.read_text()
+                for path in (root / "src/main/java").rglob("*.java")
+                if not path.is_symlink()
+            },
+            converted_paths={
+                edit.path
+                for edit in plan.sources
+                if "refineryDocumentationSelection(" in edit.after
+            },
+        )
     for path in (root / "src/main/java").rglob("*.java"):
         if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
             raise ValueError("Documentation source path escapes the repository")
         current = path.read_text()
-        if convert_source(current) != current and path.relative_to(root).as_posix() not in known:
+        if (
+            convert_source(current, version=plan.schema_version) != current
+            and path.relative_to(root).as_posix() not in known
+        ):
             raise ValueError("Unplanned legacy documentation source")
     pom = root / "pom.xml"
     if pom.is_symlink():
@@ -284,6 +366,29 @@ def prepare_documentation_edits(root: Path, payload: dict[str, Any]) -> dict[Pat
     changed = False
     starter = None
     legacy = False
+    if plan.schema_version == 2:
+        fox = [d for d in dependencies if d.findtext(ns + "groupId") == "io.springfox"]
+        artifacts = [d.findtext(ns + "artifactId") for d in fox]
+        allowed = [{"springfox-boot-starter"}, {"springfox-swagger2", "springfox-swagger-ui"}]
+        if fox and (set(artifacts) not in allowed or len(set(artifacts)) != len(artifacts)):
+            raise ValueError("Unsupported or mixed Springfox dependency ownership")
+        properties = {
+            c.tag.removeprefix(ns): c.text
+            for c in tree.findall(ns + "properties/*")
+            if isinstance(c.tag, str)
+        }
+        versions = set()
+        for dependency in fox:
+            value = dependency.findtext(ns + "version")
+            seen = set()
+            while value and value.startswith("${") and value.endswith("}") and value not in seen:
+                seen.add(value)
+                value = properties.get(value[2:-1])
+            if value is None or not re.fullmatch(r"\d+\.\d+\.\d+", value):
+                raise ValueError("Unresolved Springfox dependency version")
+            versions.add(value)
+        if len(versions) > 1:
+            raise ValueError("Conflicting Springfox dependency versions")
     for dep in list(dependencies):
         group = dep.findtext(ns + "groupId")
         artifact = dep.findtext(ns + "artifactId", "")
@@ -295,7 +400,11 @@ def prepare_documentation_edits(root: Path, payload: dict[str, Any]) -> dict[Pat
             )
         ):
             raise ValueError("Unsupported documentation dependency customization")
-        if group == "io.springfox" and artifact != "springfox-boot-starter":
+        if (
+            group == "io.springfox"
+            and artifact != "springfox-boot-starter"
+            and plan.schema_version == 1
+        ):
             raise ValueError("Unsupported Springfox dependency")
         if group == "org.springdoc" and artifact == "springdoc-openapi-starter-webmvc-ui":
             if starter is not None:

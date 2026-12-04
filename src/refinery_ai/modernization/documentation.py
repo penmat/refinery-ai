@@ -89,6 +89,15 @@ def plan_documentation_upgrade(
     )
     if owner is None:
         raise ValueError("Documentation transition requires a resolved Boot owner")
+    from refinery_ai.documentation_ownership import validate_documentation_ownership
+
+    validate_documentation_ownership(
+        {
+            str(path.relative_to(root)): path.read_text()
+            for path in (root / "src/main/java").rglob("*.java")
+            if not path.is_symlink()
+        }
+    )
     edits = []
     for path in sorted((root / "src/main/java").rglob("*.java")):
         if path.is_symlink():
@@ -98,10 +107,15 @@ def plan_documentation_upgrade(
             marker in before
             for marker in ("springfox.", "org.springdoc.", "io.swagger.annotations.")
         ):
-            after = convert_source(before)
+            after = convert_source(before, version=2)
             if after != before:
                 edits.append(
-                    SourceEdit(path=path.relative_to(root).as_posix(), before=before, after=after)
+                    SourceEdit(
+                        converter_version=2,
+                        path=path.relative_to(root).as_posix(),
+                        before=before,
+                        after=after,
+                    )
                 )
     candidates = [
         c
@@ -112,6 +126,7 @@ def plan_documentation_upgrade(
         raise ValueError("No exact compatible Springdoc 2.8 release is available")
     chosen = max(candidates, key=lambda c: int(c.version.split(".")[-1]))
     saved = DocumentationPlan(
+        schema_version=2,
         stack="springfox" if uses_fox else "springdoc1",
         target_boot=target_boot,
         springdoc_version=chosen.version,

@@ -1,0 +1,416 @@
+{
+  "project": "newbee",
+  "original_commit": "0879d5a1fac0c2a42c99eaf70d8b2f6e92aa05a4",
+  "repository_url": "https://github.com/newbee-ltd/newbee-mall-api",
+  "extraction": "Literal Spring mapping annotations from git show at original_commit; comments excluded, class and method paths combined, explicit HTTP verbs retained.",
+  "source_sha256": {
+    "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminCarouselAPI.java": "bca9913bd4592a32015f0d11a0982ee1f252108c3f7c4dab214c6b94feaa6b4a",
+    "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsCategoryAPI.java": "c21e94fa4576fc2d03bb98c42d325ce8dae4d9c57c59aaa25f58632734b07462",
+    "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsInfoAPI.java": "a978daa764a2262ec62b521aee36f75c67934cbd759ec454f60e8feb203e20f4",
+    "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminIndexConfigAPI.java": "689e729d4dec4339a1fe87f5303df0ea300974858d4ee4c4f9f2ba6e557549b9",
+    "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminManageUserAPI.java": "b361538ec948d9d79d2b873f6776cd0ec44f09434ed871a00d12ac7ad243d6e1",
+    "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminOrderAPI.java": "7334e2056b6eab74cc162b4ee87b0d8eb714c9e4b6ddc67bed3a763842f09eed",
+    "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminRegisteUserAPI.java": "731528d0575d2eeb9e2fa2da1b20c0217bf6894bf7b53aea186dabf7551881b9",
+    "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminUploadAPI.java": "40e59b4c7f4f267c54d42871d6a742d2103ed1a8a0d95304c74bc963dc28660a",
+    "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallGoodsAPI.java": "49739b21b52814d937b4550298b3c5e8a3e4d3ac2de212e1a6b98d4547531d2f",
+    "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallGoodsCategoryAPI.java": "66436bdd364430d855b033e064162fbd5285848ff8f300f981f827c3164fe1f6",
+    "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallIndexAPI.java": "0945b9eb35f20a96149dd1a69017a9e03eec28e3045d22cbd62164f09b5b54ed",
+    "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallOrderAPI.java": "e7d9256449dddfeb4c2ac7f4ce22f2727af23db35fb2af36df4a80d6f9fe3088",
+    "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallPersonalAPI.java": "02e9911188f8f6803d0ee0d27b8753716df23212288a7e06dc271a072b0528c4",
+    "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallShoppingCartAPI.java": "f8dc8106efa7b0e0b3a3483ddaa5f1d578cd3347d815ac8e84bff437faffe408",
+    "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallUserAddressAPI.java": "80f3d4df5e218abe27c70d94e74fce88b73ce2646965c71fb99c79b03f9a3071"
+  },
+  "controllers": [
+    "ltd.newbee.mall.api.admin.NewBeeAdminCarouselAPI",
+    "ltd.newbee.mall.api.admin.NewBeeAdminGoodsCategoryAPI",
+    "ltd.newbee.mall.api.admin.NewBeeAdminGoodsInfoAPI",
+    "ltd.newbee.mall.api.admin.NewBeeAdminIndexConfigAPI",
+    "ltd.newbee.mall.api.admin.NewBeeAdminManageUserAPI",
+    "ltd.newbee.mall.api.admin.NewBeeAdminOrderAPI",
+    "ltd.newbee.mall.api.admin.NewBeeAdminRegisteUserAPI",
+    "ltd.newbee.mall.api.admin.NewBeeAdminUploadAPI",
+    "ltd.newbee.mall.api.mall.NewBeeMallGoodsAPI",
+    "ltd.newbee.mall.api.mall.NewBeeMallGoodsCategoryAPI",
+    "ltd.newbee.mall.api.mall.NewBeeMallIndexAPI",
+    "ltd.newbee.mall.api.mall.NewBeeMallOrderAPI",
+    "ltd.newbee.mall.api.mall.NewBeeMallPersonalAPI",
+    "ltd.newbee.mall.api.mall.NewBeeMallShoppingCartAPI",
+    "ltd.newbee.mall.api.mall.NewBeeMallUserAddressAPI"
+  ],
+  "routes": [
+    "DELETE /api/v1/address/{addressId}",
+    "DELETE /api/v1/shop-cart/{newBeeMallShoppingCartItemId}",
+    "DELETE /manage-api/v1/carousels",
+    "DELETE /manage-api/v1/categories",
+    "DELETE /manage-api/v1/indexConfigs",
+    "DELETE /manage-api/v1/logout",
+    "GET /api/v1/address",
+    "GET /api/v1/address/default",
+    "GET /api/v1/address/{addressId}",
+    "GET /api/v1/categories",
+    "GET /api/v1/goods/detail/{goodsId}",
+    "GET /api/v1/index-infos",
+    "GET /api/v1/order",
+    "GET /api/v1/order/{orderNo}",
+    "GET /api/v1/paySuccess",
+    "GET /api/v1/search",
+    "GET /api/v1/shop-cart",
+    "GET /api/v1/shop-cart/page",
+    "GET /api/v1/shop-cart/settle",
+    "GET /api/v1/user/info",
+    "GET /manage-api/v1/adminUser/profile",
+    "GET /manage-api/v1/carousels",
+    "GET /manage-api/v1/carousels/{id}",
+    "GET /manage-api/v1/categories",
+    "GET /manage-api/v1/categories/{id}",
+    "GET /manage-api/v1/categories4Select",
+    "GET /manage-api/v1/goods/list",
+    "GET /manage-api/v1/goods/{id}",
+    "GET /manage-api/v1/indexConfigs",
+    "GET /manage-api/v1/indexConfigs/{id}",
+    "GET /manage-api/v1/orders",
+    "GET /manage-api/v1/orders/{orderId}",
+    "GET /manage-api/v1/users",
+    "POST /api/v1/address",
+    "POST /api/v1/saveOrder",
+    "POST /api/v1/shop-cart",
+    "POST /api/v1/user/login",
+    "POST /api/v1/user/logout",
+    "POST /api/v1/user/register",
+    "POST /manage-api/v1/adminUser/login",
+    "POST /manage-api/v1/carousels",
+    "POST /manage-api/v1/categories",
+    "POST /manage-api/v1/goods",
+    "POST /manage-api/v1/indexConfigs",
+    "POST /manage-api/v1/upload/file",
+    "POST /manage-api/v1/upload/files",
+    "PUT /api/v1/address",
+    "PUT /api/v1/order/{orderNo}/cancel",
+    "PUT /api/v1/order/{orderNo}/finish",
+    "PUT /api/v1/shop-cart",
+    "PUT /api/v1/user/info",
+    "PUT /manage-api/v1/adminUser/name",
+    "PUT /manage-api/v1/adminUser/password",
+    "PUT /manage-api/v1/carousels",
+    "PUT /manage-api/v1/categories",
+    "PUT /manage-api/v1/goods",
+    "PUT /manage-api/v1/goods/status/{sellStatus}",
+    "PUT /manage-api/v1/indexConfigs",
+    "PUT /manage-api/v1/orders/checkDone",
+    "PUT /manage-api/v1/orders/checkOut",
+    "PUT /manage-api/v1/orders/close",
+    "PUT /manage-api/v1/users/{lockStatus}"
+  ],
+  "operations": [
+    {
+      "route": "DELETE /api/v1/address/{addressId}",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallUserAddressAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallUserAddressAPI.java"
+    },
+    {
+      "route": "DELETE /api/v1/shop-cart/{newBeeMallShoppingCartItemId}",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallShoppingCartAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallShoppingCartAPI.java"
+    },
+    {
+      "route": "DELETE /manage-api/v1/carousels",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminCarouselAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminCarouselAPI.java"
+    },
+    {
+      "route": "DELETE /manage-api/v1/categories",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminGoodsCategoryAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsCategoryAPI.java"
+    },
+    {
+      "route": "DELETE /manage-api/v1/indexConfigs",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminIndexConfigAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminIndexConfigAPI.java"
+    },
+    {
+      "route": "DELETE /manage-api/v1/logout",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminManageUserAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminManageUserAPI.java"
+    },
+    {
+      "route": "GET /api/v1/address",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallUserAddressAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallUserAddressAPI.java"
+    },
+    {
+      "route": "GET /api/v1/address/default",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallUserAddressAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallUserAddressAPI.java"
+    },
+    {
+      "route": "GET /api/v1/address/{addressId}",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallUserAddressAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallUserAddressAPI.java"
+    },
+    {
+      "route": "GET /api/v1/categories",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallGoodsCategoryAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallGoodsCategoryAPI.java"
+    },
+    {
+      "route": "GET /api/v1/goods/detail/{goodsId}",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallGoodsAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallGoodsAPI.java"
+    },
+    {
+      "route": "GET /api/v1/index-infos",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallIndexAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallIndexAPI.java"
+    },
+    {
+      "route": "GET /api/v1/order",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallOrderAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallOrderAPI.java"
+    },
+    {
+      "route": "GET /api/v1/order/{orderNo}",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallOrderAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallOrderAPI.java"
+    },
+    {
+      "route": "GET /api/v1/paySuccess",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallOrderAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallOrderAPI.java"
+    },
+    {
+      "route": "GET /api/v1/search",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallGoodsAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallGoodsAPI.java"
+    },
+    {
+      "route": "GET /api/v1/shop-cart",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallShoppingCartAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallShoppingCartAPI.java"
+    },
+    {
+      "route": "GET /api/v1/shop-cart/page",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallShoppingCartAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallShoppingCartAPI.java"
+    },
+    {
+      "route": "GET /api/v1/shop-cart/settle",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallShoppingCartAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallShoppingCartAPI.java"
+    },
+    {
+      "route": "GET /api/v1/user/info",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallPersonalAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallPersonalAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/adminUser/profile",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminManageUserAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminManageUserAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/carousels",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminCarouselAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminCarouselAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/carousels/{id}",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminCarouselAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminCarouselAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/categories",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminGoodsCategoryAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsCategoryAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/categories/{id}",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminGoodsCategoryAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsCategoryAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/categories4Select",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminGoodsCategoryAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsCategoryAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/goods/list",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminGoodsInfoAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsInfoAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/goods/{id}",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminGoodsInfoAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsInfoAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/indexConfigs",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminIndexConfigAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminIndexConfigAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/indexConfigs/{id}",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminIndexConfigAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminIndexConfigAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/orders",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminOrderAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminOrderAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/orders/{orderId}",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminOrderAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminOrderAPI.java"
+    },
+    {
+      "route": "GET /manage-api/v1/users",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminRegisteUserAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminRegisteUserAPI.java"
+    },
+    {
+      "route": "POST /api/v1/address",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallUserAddressAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallUserAddressAPI.java"
+    },
+    {
+      "route": "POST /api/v1/saveOrder",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallOrderAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallOrderAPI.java"
+    },
+    {
+      "route": "POST /api/v1/shop-cart",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallShoppingCartAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallShoppingCartAPI.java"
+    },
+    {
+      "route": "POST /api/v1/user/login",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallPersonalAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallPersonalAPI.java"
+    },
+    {
+      "route": "POST /api/v1/user/logout",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallPersonalAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallPersonalAPI.java"
+    },
+    {
+      "route": "POST /api/v1/user/register",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallPersonalAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallPersonalAPI.java"
+    },
+    {
+      "route": "POST /manage-api/v1/adminUser/login",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminManageUserAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminManageUserAPI.java"
+    },
+    {
+      "route": "POST /manage-api/v1/carousels",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminCarouselAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminCarouselAPI.java"
+    },
+    {
+      "route": "POST /manage-api/v1/categories",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminGoodsCategoryAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsCategoryAPI.java"
+    },
+    {
+      "route": "POST /manage-api/v1/goods",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminGoodsInfoAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsInfoAPI.java"
+    },
+    {
+      "route": "POST /manage-api/v1/indexConfigs",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminIndexConfigAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminIndexConfigAPI.java"
+    },
+    {
+      "route": "POST /manage-api/v1/upload/file",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminUploadAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminUploadAPI.java"
+    },
+    {
+      "route": "POST /manage-api/v1/upload/files",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminUploadAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminUploadAPI.java"
+    },
+    {
+      "route": "PUT /api/v1/address",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallUserAddressAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallUserAddressAPI.java"
+    },
+    {
+      "route": "PUT /api/v1/order/{orderNo}/cancel",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallOrderAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallOrderAPI.java"
+    },
+    {
+      "route": "PUT /api/v1/order/{orderNo}/finish",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallOrderAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallOrderAPI.java"
+    },
+    {
+      "route": "PUT /api/v1/shop-cart",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallShoppingCartAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallShoppingCartAPI.java"
+    },
+    {
+      "route": "PUT /api/v1/user/info",
+      "controller": "ltd.newbee.mall.api.mall.NewBeeMallPersonalAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/mall/NewBeeMallPersonalAPI.java"
+    },
+    {
+      "route": "PUT /manage-api/v1/adminUser/name",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminManageUserAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminManageUserAPI.java"
+    },
+    {
+      "route": "PUT /manage-api/v1/adminUser/password",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminManageUserAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminManageUserAPI.java"
+    },
+    {
+      "route": "PUT /manage-api/v1/carousels",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminCarouselAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminCarouselAPI.java"
+    },
+    {
+      "route": "PUT /manage-api/v1/categories",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminGoodsCategoryAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsCategoryAPI.java"
+    },
+    {
+      "route": "PUT /manage-api/v1/goods",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminGoodsInfoAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsInfoAPI.java"
+    },
+    {
+      "route": "PUT /manage-api/v1/goods/status/{sellStatus}",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminGoodsInfoAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminGoodsInfoAPI.java"
+    },
+    {
+      "route": "PUT /manage-api/v1/indexConfigs",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminIndexConfigAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminIndexConfigAPI.java"
+    },
+    {
+      "route": "PUT /manage-api/v1/orders/checkDone",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminOrderAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminOrderAPI.java"
+    },
+    {
+      "route": "PUT /manage-api/v1/orders/checkOut",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminOrderAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminOrderAPI.java"
+    },
+    {
+      "route": "PUT /manage-api/v1/orders/close",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminOrderAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminOrderAPI.java"
+    },
+    {
+      "route": "PUT /manage-api/v1/users/{lockStatus}",
+      "controller": "ltd.newbee.mall.api.admin.NewBeeAdminRegisteUserAPI",
+      "source": "src/main/java/ltd/newbee/mall/api/admin/NewBeeAdminRegisteUserAPI.java"
+    }
+  ]
+}
