@@ -23,11 +23,10 @@ Swagger handoff now accepts the two published receipts. No migration was rerun.
 
 ## Local regression evidence
 
-The full suite passed 1,467 tests with one skip before the final publication-receipt
-fix. That fix passed 64 focused tests, including missing/incomplete/complete
-publication regressions. The no-oracle retry gate passed 51 workflow, repair and
-recovery tests. Ruff and mypy passed. The final integrated suite result is recorded
-below when integration finishes.
+The final integrated local suite passed **1,473 tests, with one skipped**, in
+187.09 seconds. Ruff and mypy passed (174 source files). The tested merge was
+`123aa3f`; the subsequent handoff commit changes documentation only. The receipt
+and no-op-publication regression set separately passed 77 tests.
 
 Independent review found eight core defects, all reproduced and fixed before
 freezing the first production snapshot. Evaluation review additionally fixed
@@ -38,7 +37,9 @@ instrumentation and subprocess cancellation.
 
 ## Actual migration attempts
 
-The fresh affected-project run is retained at
+The retained feature worktree is
+`/Users/matt/.codex/worktrees/generic-migration-fallback/refinery-ai`.
+The fresh affected-project run is retained under that worktree at
 `.refinery/corpus-runs/generic-affected-v1/`, using frozen production commit
 `5d60ce15958bfc3e0a48c0d50d49cc5db9dfa316`, full mode, Java 21 and the approved
 Pi/OpenRouter `moonshotai/kimi-k2.6` configuration. Source-file hashes, upstream

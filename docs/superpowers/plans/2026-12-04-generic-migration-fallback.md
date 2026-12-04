@@ -73,4 +73,4 @@
 - [ ] Fresh source was frozen and three affected projects attempted. Further migration runs/probes deferred at the user’s explicit request; preserve partial evidence and do not claim new corpus success.
 - [ ] Twelve-project execution deferred at the user’s explicit request. Report partial outcomes and the read-only coverage audit; no corpus patches in production.
 - [x] Full pytest, Ruff/format/mypy; independent whole-branch review. Important findings fixed with RED/GREEN tests; final integrated checks follow.
-- [ ] Commit completion report and integrate under the user's existing local-main preference after verification. Preserve evidence worktrees.
+- [x] Commit completion report and integrate under the user's existing local-main preference after verification. Preserve evidence worktrees. Final integrated local suite: 1,473 passed, one skipped; Ruff and mypy passed.
