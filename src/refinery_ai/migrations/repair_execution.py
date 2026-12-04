@@ -16,6 +16,18 @@ def select_repair(ctx: MigrationExecutionContext, state: MigrationExecutionState
         state.failure_reason = "Migration verification integrity failure"
         state.failure_message = state.build.stderr
         return
+    contract = contract_for_step(state)
+    missing = (
+        [gap.capability for gap in contract.gaps if not gap.required_checks] if contract else []
+    )
+    if missing:
+        state.failure_reason = "Independent verification is required"
+        state.failure_message = (
+            "Independent verification is required for migration capabilities: "
+            + ", ".join(sorted(set(missing)))
+            + ". Add suitable checks and replan; a repair cannot supply its own proof."
+        )
+        return
     while state.stage_index < len(ctx.stages):
         stage = ctx.stages[state.stage_index]
         if state.attempt >= stage.max_attempts or (

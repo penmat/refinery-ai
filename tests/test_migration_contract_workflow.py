@@ -301,3 +301,21 @@ def test_nontransactional_deterministic_repair_rolls_back_regressed_check(tmp_pa
     assert state.outcome == "rolled_back"
     assert state.build == before
     assert (tmp_path / "policy.txt").read_text() == "legacy"
+
+
+def test_missing_independent_oracle_does_not_spend_agent_attempts(tmp_path):
+    proof = MigrationContract(
+        gaps=[
+            MigrationGap(
+                id="custom-policy",
+                capability="custom-policy",
+                reason="Unknown application policy",
+            )
+        ]
+    )
+    agent = Agent()
+    result = setup(tmp_path, proof, agent).run(apply=True)
+    assert result.status.value == "failed"
+    assert result.published_revision is None
+    assert agent.calls == 0
+    assert "independent verification" in result.steps[0].message.lower()
