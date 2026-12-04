@@ -453,6 +453,16 @@ class ModernizationRunner:
                     not in self.accepted_digests(progress)
                 ):
                     raise ValueError("Child run belongs to another modernization destination")
+                publication = store.load_publication()
+                # Checkpoints from an abandoned/failed batch are not effects in
+                # the published checkout and cannot prove later prerequisites.
+                if publication is None or not publication.completed:
+                    continue
+                if (
+                    not manifest.publish
+                    or publication.starting_revision != manifest.starting_revision
+                ):
+                    raise ValueError("Child publication does not match its migration manifest")
                 result.extend(
                     r for r in store.load_steps() if r.plan_digest == manifest.plan_digest
                 )

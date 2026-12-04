@@ -353,3 +353,19 @@ def test_verified_noop_prerequisite_keeps_contiguous_source_proof(tmp_path):
             source
         ]
     )
+
+
+@pytest.mark.parametrize("publication", ["missing", "incomplete", "complete"])
+def test_only_published_attempts_contribute_modernization_receipts(tmp_path, publication):
+    from refinery_ai.modernization.runner import ModernizationRunner
+
+    _root, progress, _evidence, receipt, _source = prepared(tmp_path)
+    progress.child_ids = ["prerequisite"]
+    store = MigrationRunStore(tmp_path, Path(".refinery"), receipt.run_id)
+    if publication == "missing":
+        store.path("publication.json").unlink()
+    elif publication == "incomplete":
+        proof = store.load_publication()
+        store.save_publication(proof.model_copy(update={"completed": False}))
+    observed = ModernizationRunner(tmp_path, Settings()).receipts(progress)
+    assert observed == ([receipt] if publication == "complete" else [])
