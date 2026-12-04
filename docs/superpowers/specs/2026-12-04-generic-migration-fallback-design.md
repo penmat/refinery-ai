@@ -1,7 +1,7 @@
 # General migration rules with code-agent fallback
 
-Status: proposed; independent builder check found no important unanswered
-questions. Implementation awaits design approval.
+Status: approved by the user on 2026-12-04; independent builder check found
+no important unanswered questions.
 
 ## Intent and acceptance
 
