@@ -1,9 +1,10 @@
 # Independent verification for the generic fallback evaluation
 
 This is the evaluator configuration for the pinned twelve-project corpus. It is
-**not a new migration result**. The harness has controlled Python tests; Java
-checks must run again after the production source freeze. Historical successful
-runs supply immutable inventories and baseline observations, not current passes.
+**not a new migration result or proof of 100% corpus success**. Current-source
+corpus verification remains incomplete, and further migration/runtime runs were
+stopped at the user's request. The harness has controlled Python tests; historical
+successes and upstream oracle checks are not passes for the new implementation.
 The excluded `Shop` project is distinct from `spring-thymeleaf-shop`, which remains
 one of the twelve pinned projects.
 
@@ -63,9 +64,9 @@ repositories, source hashes and `report.json` in their new artifacts directory.
 | --- | --- | --- | --- |
 | spring-thymeleaf-shop | 4 original (3 empty stubs) + 9 security/login/template tests | `real-project-runs/thymeleaf-final/runtime-evidence/`; `tests/fixtures/security/` | `h2-schema`: real context/H2 startup. Security fixture checks public pages, role denials, real password login, and role-dependent template links; not comprehensive security certification. |
 | kid-bank | 121 original tests and three OAuth login roles in one combined check | `real-project-runs/kid-bank-final/`; `tests/fixtures/oauth2/runtime/` | `oauth2-policy`, `hibernate-identifiers`, `h2-schema`: callback, scopes, provider requests, principal/role checks, CSRF, logout, two saved/reloaded generated profile IDs, project schema migrations. Synthetic local provider and in-memory DB; no real Google/Twilio integration. |
-| spring-petclinic-rest | 171 original + 7 DTO/deletion preservation tests | `real-project-runs/petclinic-final-20261204T034210Z/verification-repository/`; `tests/fixtures/petclinic/` | Real JPA/HSQLDB profiles and required/readOnly DTO validation. No broad capability binding: these tests do not certify arbitrary Swagger policy or H2 behavior. |
-| flight-booking | 6 original + 5 isolated MVC documentation tests | `corpus-runs/swagger-baseline-pi/repositories/flight-booking/target/surefire-reports/`; `tests/fixtures/documentation/runtime-real/baselines/flight.json` | `h2-schema` via original application tests; `api-documentation` via pinned metadata/controllers/routes/schema tests. Documentation probe mocks business collaborators; original suite is separate. |
-| spring-boot-blog-app | 1 original context-load + 3 independently derived schema/seed/identifier tests | `tests/fixtures/blog-runtime/` and its pinned-upstream provenance | `h2-schema`: exact seed IDs/relationships, table columns/keys, and fresh persisted user/post/comment identifiers. Java 8 upstream passes3/3; deleted-seed and disabled-SQL controls fail. Historical Java21 candidate fails3/3; this is a known baseline regression, not a fresh migration result. No full business-flow claim. |
+| spring-petclinic-rest | 171 original + 7 DTO/deletion preservation tests | `real-project-runs/petclinic-final-20261204T034210Z/verification-repository/`; `tests/fixtures/petclinic/` | `hibernate-identifiers`: shared BaseEntity IDENTITY insertions/generated IDs and relookup in both JPA/HSQLDB and Spring Data JPA/HSQLDB profiles; 16 named original cases are mandatory. Additional checks preserve required/readOnly DTO validation. No arbitrary Swagger policy, other database dialect or custom-generator claim. |
+| flight-booking | 6 original + 1 identifier oracle (combined7), and 5 isolated MVC documentation tests | `corpus-runs/swagger-baseline-pi/repositories/flight-booking/target/surefire-reports/`; `tests/fixtures/documentation/runtime-real/baselines/flight.json` | `h2-schema` via original application tests; `hibernate-identifiers` via independently verified FL/PS/FB prefix/uniqueness and cross-transaction relationship reload; `api-documentation` via pinned metadata/controllers/routes/schema tests. No concurrent-generator claim; documentation probe mocks business collaborators. Target JUnit5 fixture has not been run against a new migration candidate. |
+| spring-boot-blog-app | 1 original context-load + 3 independently derived schema/seed/identifier tests | `tests/fixtures/blog-runtime/` and its pinned-upstream provenance | `h2-schema`: exact seed IDs/relationships, table columns/keys, and fresh persisted user/post/comment identifiers. Java 8 upstream passes3/3; deleted-seed and disabled-SQL controls fail. Historical Java21 candidate fails3/3; this is a known baseline regression, not a fresh migration result. Authority has a fourth explicit sequence that the three-entity insertion test does not exercise; `hibernate-identifiers` remains unbound. No full business-flow claim. |
 | spring-boot-blog-rest-api | 1 original context-load + 3 JWT assertions | `real-project-runs/spring-boot-blog-rest-api-companions/`; `tests/fixtures/jjwt/` | Token issuance, invalid signatures and expiry use actual token provider. No independent API-documentation or database/business-flow oracle. |
 | spring-boot-crud-rest | 9 original tests | `corpus-runs/swagger-baseline-pi/repositories/spring-boot-crud-rest/target/surefire-reports/` | `h2-schema`: original controller and live HTTP integration tests. No blanket custom-identifier-policy claim. |
 | my-blog-zhenfeng13 | 1 original context-load test | `real-project-runs/my-blog-zhenfeng13-companions/` | Startup only; no independent API-documentation, SQL correctness or business-flow oracle. |
@@ -77,8 +78,56 @@ repositories, source hashes and `report.json` in their new artifacts directory.
 A capability is bound only for the project-specific behavior above. An unmatched
 required gap remains unverified; no placeholder successful check is generated.
 In particular, broad documentation gaps outside Flight/Newbee and uncertain
-Hibernate identifier policies outside the Kid Bank profile probe need a suitable
-independent oracle. Tests cannot silently turn those gaps green.
+Hibernate identifier policies outside the Kid Bank profile probe and Petclinic
+shared IDENTITY contract and Flight custom-prefix contract need a suitable independent oracle. Tests cannot silently turn those gaps green.
+
+
+## Identifier coverage audit
+
+At pinned Petclinic revision `517a399cabe4dd7a40c07a81facd599df3cbf9cd`,
+`model/BaseEntity.java` declares the only generated identifier mapping:
+`@GeneratedValue(strategy = GenerationType.IDENTITY)`. The original
+`AbstractClinicServiceTests` exercises real service persistence. In both
+`ClinicServiceJpaTests` (`jpa`, `hsqldb`) and `ClinicServiceSpringDataJpaTests`
+(`spring-data-jpa`, `hsqldb`), the frozen expectation inventory must contain:
+
+- `shouldInsertOwner`
+- `shouldInsertPetIntoDatabaseAndGenerateId`
+- `shouldAddNewVisitForPet`
+- `shouldInsertVisit`
+- `shouldInsertVet`
+- `shouldInsertPetType`
+- `shouldInsertSpecialty`
+- `shouldDeleteSpecialty`
+
+These cover non-null/nonzero generated IDs and persisted collection growth for
+Owner, Pet, Visit, Vet, PetType and Specialty. `shouldDeleteSpecialty` explicitly
+saves a new entity, retrieves its generated ID, finds that entity by the ID, then
+deletes it. The tests run transactionally against real HSQLDB, not mocked
+repositories. They do not establish another database dialect, a numeric sequence
+allocation policy, or every entity-specific association. The bundle records the
+pinned BaseEntity hash and all 16 required identities in
+`provenance/petclinic-identifiers.json`; missing one prevents this binding.
+The seven supplemental DTO/deletion tests are retained for their separate scope.
+
+At pinned Flight revision `70b0d9fee1e78a5df7bdebe388430756cfa1956f`, the
+independent `FlightIdentifierPreservationTest` checks actual FL/PS/FB prefixes,
+max-plus-one uniqueness, and relationships reloaded across transactions. Existing
+provenance records the upstream Java8 oracle1/1 and combined original6+oracle7/7
+passes, plus wrong-prefix and duplicate-FB27 negative controls that fail. The
+frozen JUnit5 counterpart changes only four runner/import statements; assertion
+bodies are identical. The builder adds its exact named testcase to the original
+six and binds `hibernate-identifiers` only when that identity is present. No
+new-source candidate execution or concurrency guarantee is claimed. Evidence is
+in `tests/fixtures/flight-identifiers/provenance.json`.
+
+At pinned blog revision `28b0f6b477a37fa329e18c3591e62f0deb9ac4f0`,
+Authority, BlogUser, Post and Comment each declare a separate named sequence with
+initial value10 and allocation size1. The existing oracle verifies ID10 for newly
+persisted BlogUser/Post/Comment and reads their relationships through JDBC. Its
+Authority assertions inspect only the seeded rows. That leaves `authority_seq`
+unexercised, so the current manifest does not claim `hibernate-identifiers` for
+this project. Its independent `h2-schema` oracle remains required.
 
 ## Preparation and execution
 

@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "captured_on": "2026-12-04",
+  "capabilities": [
+    "hibernate-identifiers"
+  ],
+  "upstream_url": "https://github.com/sameerean/flight-booking",
+  "upstream_revision": "70b0d9fee1e78a5df7bdebe388430756cfa1956f",
+  "upstream_file_sha256": {
+    "src/main/java/com/dxbair/services/flightbooking/domain/util/StringSequenceIdGenerator.java": "85e9811056f106d0518c78b0ac6bb6b522f43ae5c7dc2e5429774573589b470f",
+    "src/main/java/com/dxbair/services/flightbooking/domain/entity/Flight.java": "087ae9680357152f89dc9bf3b8e3366babcd29b2fdb30303874759685b0b5ff8",
+    "src/main/java/com/dxbair/services/flightbooking/domain/entity/Passenger.java": "efa1fb2c722e3979b6d1880606a767d76a2244ef08380a0a840888d0f1bb6e95",
+    "src/main/java/com/dxbair/services/flightbooking/domain/entity/FlightBooking.java": "4101f5eb132320330e7039d06193bebe58d2c98732022f5fac53a2dd0af5b402",
+    "src/main/java/com/dxbair/services/flightbooking/boot/DataLoader.java": "33b972218de260d971d6050176aa90b66db24137b6c11eea8b4f6370c424a62b",
+    "src/main/java/com/dxbair/services/flightbooking/booking/BookingServiceImpl.java": "d0813d80f1a47ca0666f0feebedb9c111e458a5e3d7df994bcfb080d9944d6be",
+    "src/main/resources/data/flights.csv": "8d522ea5172e459b620857ad2bd2561888f0133a2591f8c5295a27485d51a838",
+    "src/main/resources/data/passengers.csv": "56132a5fb81a958ff42fe74f178d5d7accabca8ab0d70c9f4aafad4b82393cd2"
+  },
+  "fixture_sha256": {
+    "junit4/FlightIdentifierPreservationTest.java": "98362df13f42499814d02387f4cffb80e8716fa3834ff1b0eb3db03984d16826",
+    "junit5/FlightIdentifierPreservationTest.java": "b70f3ca762291f817b74c6346c43092f40f084cf809f579cc9f181211319026a"
+  },
+  "junit5_adaptation": [
+    [
+      "import org.junit.Test;",
+      "import org.junit.jupiter.api.Test;"
+    ],
+    [
+      "import org.junit.runner.RunWith;\n",
+      ""
+    ],
+    [
+      "import org.springframework.test.context.junit4.SpringRunner;\n",
+      ""
+    ],
+    [
+      "@RunWith(SpringRunner.class)\n",
+      ""
+    ]
+  ],
+  "class": "com.dxbair.services.flightbooking.test.FlightIdentifierPreservationTest",
+  "expected_testcases": [
+    "customPrefixesRemainUniqueAndRelationsReloadAcrossTransactions"
+  ],
+  "maven_arguments": [
+    "--offline",
+    "--batch-mode",
+    "test",
+    "-Dtest=com.dxbair.services.flightbooking.test.FlightIdentifierPreservationTest",
+    "-DskipTests=false",
+    "-Dmaven.test.skip=false",
+    "-DfailIfNoTests=true"
+  ],
+  "results": {
+    "baseline": {
+      "java": "Zulu 1.8.0_504",
+      "counts": {
+        "tests": 1,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "testcases": [
+        {
+          "class": "com.dxbair.services.flightbooking.test.FlightIdentifierPreservationTest",
+          "name": "customPrefixesRemainUniqueAndRelationsReloadAcrossTransactions",
+          "status": "passed",
+          "message": null
+        }
+      ],
+      "log_path": "/tmp/refinery-flight-identifiers-20261204/baseline-permitted.log",
+      "log_sha256": "08f7b3a2f8e10010559c774d439864ae1860199de4249e571aaa789ef329ff93",
+      "surefire_xml_sha256": {
+        "baseline-oracle.xml": "4e2be6efe0d448c67745f16d6eac072ce81d2a3af08f617c06980588b68e4f5a"
+      }
+    },
+    "negative-prefix": {
+      "java": "Zulu 1.8.0_504",
+      "counts": {
+        "tests": 1,
+        "failures": 1,
+        "errors": 0,
+        "skipped": 0
+      },
+      "testcases": [
+        {
+          "class": "com.dxbair.services.flightbooking.test.FlightIdentifierPreservationTest",
+          "name": "customPrefixesRemainUniqueAndRelationsReloadAcrossTransactions",
+          "status": "failure",
+          "message": "\nExpecting:\n  <[\"WRONG-20\", \"PS-21\", \"FB-28\"]>\nto contain exactly (and in same order):\n  <[\"FL-20\", \"PS-21\", \"FB-28\"]>\nbut some elements were not found:\n  <[\"FL-20\"]>\nand others were not expected:\n  <[\"WRONG-20\"]>\n"
+        }
+      ],
+      "log_path": "/tmp/refinery-flight-identifiers-20261204/negative-prefix.log",
+      "log_sha256": "a5eb44b056c641e27230cf48840e79194b179d6b45be94b453732d38f618acff",
+      "surefire_xml_sha256": {
+        "negative-prefix/target/surefire-reports/TEST-com.dxbair.services.flightbooking.test.FlightIdentifierPreservationTest.xml": "3fc37ec7b7f0655e7165f5de836957a775e9e50819cbcf258d7e15b8210a242c"
+      }
+    },
+    "negative-duplicate": {
+      "java": "Zulu 1.8.0_504",
+      "counts": {
+        "tests": 1,
+        "failures": 0,
+        "errors": 1,
+        "skipped": 0
+      },
+      "testcases": [
+        {
+          "class": "com.dxbair.services.flightbooking.test.FlightIdentifierPreservationTest",
+          "name": "customPrefixesRemainUniqueAndRelationsReloadAcrossTransactions",
+          "status": "error",
+          "message": "could not execute statement; SQL [n/a]; constraint [\"PRIMARY_KEY_2 ON PUBLIC.FLIGHT_BOOKING(ID) VALUES ('FB-27', 27)\"; SQL statement:\n/* insert com.dxbair.services.flightbooking.domain.entity.FlightBooking */ insert into flight_booking (passenger_id, id) values (?, ?) [23505-197]]; nested exception is org.hibernate.exception.ConstraintViolationException: could not execute statement"
+        }
+      ],
+      "log_path": "/tmp/refinery-flight-identifiers-20261204/negative-increment.log",
+      "log_sha256": "1c3531c29989922b92dde701478dbda93f9d50d9cb18e92f74828f0ba0f03db7",
+      "surefire_xml_sha256": {
+        "negative-increment/target/surefire-reports/TEST-com.dxbair.services.flightbooking.test.FlightIdentifierPreservationTest.xml": "cb8bd7a20eb62bca9263e31656d8ae9a042d712d272b8599b5d8b309134a6f07"
+      }
+    },
+    "baseline-combined": {
+      "java": "Zulu 1.8.0_504",
+      "counts": {
+        "tests": 7,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "testcases": [
+        {
+          "class": "com.dxbair.services.flightbooking.test.ApplicationTests",
+          "name": "contextLoads",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "class": "com.dxbair.services.flightbooking.test.FlightIdentifierPreservationTest",
+          "name": "customPrefixesRemainUniqueAndRelationsReloadAcrossTransactions",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "class": "com.dxbair.services.flightbooking.test.BookingTest",
+          "name": "getBookingsByValidPassengerId_OK",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "class": "com.dxbair.services.flightbooking.test.BookingTest",
+          "name": "getMultiBookingsByValidPassengerId_OK",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "class": "com.dxbair.services.flightbooking.test.BookingTest",
+          "name": "getBookingByInValidId_NOT_FOUND",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "class": "com.dxbair.services.flightbooking.test.BookingTest",
+          "name": "getBookingsByInValidPassengerId_NOT_FOUND",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "class": "com.dxbair.services.flightbooking.test.BookingTest",
+          "name": "getBookingByValidId_OK",
+          "status": "passed",
+          "message": null
+        }
+      ],
+      "log_path": "/tmp/refinery-flight-identifiers-20261204/baseline-combined.log",
+      "log_sha256": "ee64c95562a2736c7e8c958d358c9b8287bce49bba856c6626f25bc97e2d740e",
+      "surefire_xml_sha256": {
+        "baseline/target/surefire-reports/TEST-com.dxbair.services.flightbooking.test.ApplicationTests.xml": "e621a1481855e161cd0f5b1d623084ddd002e0dbe26404f22b79a6f1084c69ab",
+        "baseline/target/surefire-reports/TEST-com.dxbair.services.flightbooking.test.FlightIdentifierPreservationTest.xml": "98e79bc07f595ef84e39b4d462d2446c9aaf1506b1ef4e95fe92f42dc02de09b",
+        "baseline/target/surefire-reports/TEST-com.dxbair.services.flightbooking.test.BookingTest.xml": "8b3b27946580ef4203cb0537bbd6a54fdf9fd7b14c89ec946f7d9b8030d7fc5d"
+      }
+    }
+  },
+  "negative_controls": {
+    "negative-prefix": "Keep startup seed generation intact; for FL after max>=19 return WRONG-(max+1). Exact new flight prefix assertion fails.",
+    "negative-duplicate": "Keep startup seed generation intact; for FB after max>=27 return existing FB-27. Actual persistence fails with duplicate primary key."
+  },
+  "target_runtime_validation": "JUnit5 counterpart is mechanically equivalent except four frozen runner/import substitutions. No migrated candidate was used to derive expectations."
+}

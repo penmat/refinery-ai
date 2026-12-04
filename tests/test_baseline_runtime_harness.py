@@ -464,3 +464,107 @@ finally:
     assert parent_group == child_group
     assert source.read_bytes() == original
     assert provenance["original_sha256"] != provenance["adapter_sha256"]
+
+
+def petclinic_identity_cases():
+    return [
+        [f"org.springframework.samples.petclinic.service.clinicService.{suite}", method]
+        for suite in ("ClinicServiceJpaTests", "ClinicServiceSpringDataJpaTests")
+        for method in (
+            "shouldInsertOwner",
+            "shouldInsertPetIntoDatabaseAndGenerateId",
+            "shouldAddNewVisitForPet",
+            "shouldInsertVisit",
+            "shouldInsertVet",
+            "shouldInsertPetType",
+            "shouldInsertSpecialty",
+            "shouldDeleteSpecialty",
+        )
+    ]
+
+
+def test_identifier_obligation_binds_only_when_original_persistence_cases_are_present(tmp_path):
+    module = bundle_helper()
+    assert hasattr(module, "original_test_capabilities"), "Persistence coverage binding is missing"
+    cases = petclinic_identity_cases()
+    with pytest.raises(ValueError, match="identifier"):
+        module.original_test_capabilities("spring-petclinic-rest", cases[:-1])
+    capabilities = module.original_test_capabilities("spring-petclinic-rest", cases)
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    definition = bundle / "definition.json"
+    definition.write_text("{}")
+    manifest = module.write_manifest(
+        bundle,
+        "petclinic",
+        [{"id": "original-tests", "definition": definition, "capabilities": capabilities}],
+        sys.executable,
+    )
+    from refinery_ai.migration_contracts import MigrationContract, MigrationGap
+    from refinery_ai.verification_manifest import (
+        bind_verification_checks,
+        load_verification_manifest,
+    )
+
+    bound = bind_verification_checks(
+        MigrationContract(
+            gaps=[
+                MigrationGap(
+                    id="identity-transition",
+                    capability="hibernate-identifiers",
+                    reason="explicit identity",
+                )
+            ]
+        ),
+        load_verification_manifest(manifest, tmp_path / "candidate"),
+    )
+    assert bound.gaps[0].required_checks == ["original-tests"]
+
+
+def test_blog_partial_generator_probe_cannot_clear_the_authority_sequence_obligation():
+    module = bundle_helper()
+    assert hasattr(module, "original_test_capabilities"), "Persistence coverage binding is missing"
+    capabilities = module.original_test_capabilities(
+        "spring-boot-blog-app",
+        [
+            [
+                "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+                "generatedIdsPersistNewUserPostAndCommentWithoutCollidingWithSeeds",
+            ]
+        ],
+    )
+    assert "h2-schema" in capabilities
+    assert "hibernate-identifiers" not in capabilities
+
+
+def test_flight_identifiers_require_the_independent_prefix_and_reload_oracle():
+    module = bundle_helper()
+    original = [["com.dxbair.services.flightbooking.test.ApplicationTests", "contextLoads"]]
+    with pytest.raises(ValueError, match="identifier"):
+        module.original_test_capabilities("flight-booking", original)
+    oracle = [
+        "com.dxbair.services.flightbooking.test.FlightIdentifierPreservationTest",
+        "customPrefixesRemainUniqueAndRelationsReloadAcrossTransactions",
+    ]
+    capabilities = module.original_test_capabilities("flight-booking", [*original, oracle])
+    from refinery_ai.migration_contracts import MigrationCheck, MigrationContract, MigrationGap
+    from refinery_ai.verification_manifest import bind_verification_checks
+
+    bound = bind_verification_checks(
+        MigrationContract(
+            gaps=[
+                MigrationGap(
+                    id="custom-generator",
+                    capability="hibernate-identifiers",
+                    reason="custom prefixes",
+                )
+            ]
+        ),
+        [
+            MigrationCheck(
+                id="original-tests", command=["frozen-evaluator"], capabilities=capabilities
+            )
+        ],
+    )
+    assert bound.gaps[0].required_checks == ["original-tests"]
+    assert "h2-schema" in capabilities

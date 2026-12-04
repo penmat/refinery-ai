@@ -1,0 +1,62 @@
+# Monitor
+
+`monitor` serves a read-only dashboard of workflow runs at `http://127.0.0.1:8765` and opens your
+browser.
+
+```bash
+uv run refinery monitor
+uv run refinery monitor --repository /path/to/project --port 8765 --no-browser
+```
+
+It reads the repository's state directory (normally `.refinery`) and picks up new modernization,
+profile, and migration runs automatically. It needs no LangSmith account, model credentials, Node
+installation, or external dashboard service. Stop it with Ctrl-C; running workers continue
+independently.
+
+## What it shows
+
+Select a saved run to inspect its graph, individual node visits, recipe checkpoints, and activity.
+
+- **Mode runs** (`minimal`, `recommended`, `full`) show an outer graph with analysis, batch
+  planning, and migration visits. Final build checks are part of the analysis visit.
+- **The migration node** includes recipe history and links to each child migration graph, with
+  verification, repairs, checkpoints, and publication. Child migrations link back to their parent.
+- Execution monitoring starts when a saved destination is run; choosing the destination is
+  separate.
+
+## Older runs
+
+- Journals without parent identity stay standalone unless a new parent links them.
+- New runs save their graph definition. Older runs show the current definition as a labeled
+  fallback.
+
+## Status, timing, and cost
+
+- Open operations show **unconfirmed** liveness until a completion is recorded.
+- The timing card covers the span of recorded events until the run finishes.
+- Input and output token counts appear as supported model calls report usage, including usage
+  from child migrations. Older journals and backends that do not report usage show
+  **Unavailable**. No telemetry collector is required.
+- Estimated cost sums journaled USD estimates at standard input and output text-token rates, from
+  LiteLLM's model cost map with a documented fallback for the default model. The estimate is
+  labeled partial when any usage lacks pricing. It excludes caching discounts, context and
+  service-tier adjustments, and external tool fees. Earlier journals are not repriced.
+
+History lives with the repository and is removed if its state directory is deleted.
+
+## Frontend development
+
+```bash
+cd web/monitor
+npm ci
+npm test -- --run
+npm run build
+```
+
+The build writes compiled assets into `src/refinery_ai/monitor/static`. Commit these assets with
+source changes so wheels and source distributions can serve the dashboard without building
+JavaScript.
+
+For UI iteration, run `npm run dev` alongside the monitor server. The Vite proxy targets port
+8765. Use the UI through Vite on loopback, and keep the production server's same-origin
+protections enabled.

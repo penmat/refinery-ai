@@ -70,7 +70,7 @@
 ### Task 6: Real migrations, branch review and integration
 
 **Files:** eval verification manifests/harnesses and final report; production fixes only when generalizable.
-- [ ] Freeze new source; run affected real projects through the normal path with configured Pi and independent runtime probes. Keep corpus-specific orchestration under evals.
-- [ ] Run the agreed 12-project full corpus and inspect detailed outcomes, executed/skipped tests, model attempts and runtime evidence. Report unresolved cases honestly; no corpus patches in production.
-- [ ] Full pytest, Ruff/format/mypy; independent whole-branch review. Fix important findings with RED/GREEN tests.
+- [ ] Fresh source was frozen and three affected projects attempted. Further migration runs/probes deferred at the user’s explicit request; preserve partial evidence and do not claim new corpus success.
+- [ ] Twelve-project execution deferred at the user’s explicit request. Report partial outcomes and the read-only coverage audit; no corpus patches in production.
+- [x] Full pytest, Ruff/format/mypy; independent whole-branch review. Important findings fixed with RED/GREEN tests; final integrated checks follow.
 - [ ] Commit completion report and integrate under the user's existing local-main preference after verification. Preserve evidence worktrees.

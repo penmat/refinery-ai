@@ -85,6 +85,42 @@ BLOG_TESTS = [
         "generatedIdsPersistNewUserPostAndCommentWithoutCollidingWithSeeds",
     )
 ]
+PETCLINIC_IDENTITY_CASES = [
+    [f"org.springframework.samples.petclinic.service.clinicService.{suite}", method]
+    for suite in ("ClinicServiceJpaTests", "ClinicServiceSpringDataJpaTests")
+    for method in (
+        "shouldInsertOwner",
+        "shouldInsertPetIntoDatabaseAndGenerateId",
+        "shouldAddNewVisitForPet",
+        "shouldInsertVisit",
+        "shouldInsertVet",
+        "shouldInsertPetType",
+        "shouldInsertSpecialty",
+        "shouldDeleteSpecialty",
+    )
+]
+FLIGHT_IDENTIFIER_CASE = [
+    "com.dxbair.services.flightbooking.test.FlightIdentifierPreservationTest",
+    "customPrefixesRemainUniqueAndRelationsReloadAcrossTransactions",
+]
+
+
+def original_test_capabilities(project: str, expected: list[list[str]]) -> list[str]:
+    if project == "flight-booking":
+        if FLIGHT_IDENTIFIER_CASE not in expected:
+            raise ValueError("Required independent custom identifier preservation test is absent")
+        return ["h2-schema", "hibernate-identifiers"]
+    if project == "spring-petclinic-rest":
+        if Counter(map(tuple, PETCLINIC_IDENTITY_CASES)) - Counter(map(tuple, expected)):
+            raise ValueError("Required original JPA identifier persistence tests are absent")
+        return ["hibernate-identifiers"]
+    if project in {
+        "spring-thymeleaf-shop",
+        "spring-boot-blog-app",
+        "spring-boot-crud-rest",
+    }:
+        return ["h2-schema"]
+    return []
 
 
 def combined_inventory(
@@ -371,6 +407,14 @@ def prepare(
                 raise ValueError("Independent blog schema fixture is unavailable")
             added[str(fixture)] = "src/test/java/org/martynas/blogapp/" + fixture.name
             expected += BLOG_TESTS
+        if name == "flight-booking":
+            fixture = fixtures / "flight-identifiers/junit5/FlightIdentifierPreservationTest.java"
+            if not fixture.is_file():
+                raise ValueError("Independent Flight identifier fixture is unavailable")
+            added[str(fixture)] = (
+                "src/test/java/com/dxbair/services/flightbooking/test/" + fixture.name
+            )
+            expected.append(FLIGHT_IDENTIFIER_CASE)
         expected_file = bundle / "expectations" / f"{name}-tests.json"
         dump(expected_file, expected)
         extra = []
@@ -402,17 +446,31 @@ def prepare(
                 {"kind": "surefire", "path": "{snapshot}", "expected": str(expected_file)}
             ],
         }
-        caps = (
-            ["h2-schema"]
-            if name
-            in {
-                "spring-thymeleaf-shop",
-                "flight-booking",
-                "spring-boot-blog-app",
-                "spring-boot-crud-rest",
-            }
-            else []
-        )
+        caps = original_test_capabilities(name, expected)
+        if name == "flight-booking":
+            definition["scope"] += (
+                "; actual FL/PS/FB identifier prefixes, max-plus-one uniqueness and "
+                "relationship reload across transactions; no concurrent-generator claim"
+            )
+        if name == "spring-petclinic-rest":
+            model_path = "src/main/java/org/springframework/samples/petclinic/model/BaseEntity.java"
+            model = subprocess.check_output(
+                ["git", "-C", str(original_repository), "show", f"{project['ref']}:{model_path}"]
+            )
+            definition["scope"] += (
+                "; shared BaseEntity IDENTITY insertion/generated IDs/relookup in real JPA and "
+                "Spring Data JPA HSQLDB profiles; no other-dialect or custom-generator claim"
+            )
+            dump(
+                bundle / "provenance/petclinic-identifiers.json",
+                {
+                    "source_revision": project["ref"],
+                    "generator_source": model_path,
+                    "generator_source_sha256": hashlib.sha256(model).hexdigest(),
+                    "required_testcases": PETCLINIC_IDENTITY_CASES,
+                    "scope": definition["scope"],
+                },
+            )
         if name != "kid-bank":
             add(name, "original-tests", definition, caps)
             summary["projects"][name]["checks"].append(
