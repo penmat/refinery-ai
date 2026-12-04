@@ -190,6 +190,19 @@ At `f347651`: 1,314 Python tests passed, one skipped; Ruff passed and mypy
 checked 167 source files successfully. Twenty-one focused revalidation cases
 cover the verified prerequisite path and rejected proof/metadata tampering.
 
+## Local integration
+
+The implementation commits through `3bb9229` were fast-forwarded into local
+`main` in `/Users/matt/repos/refinery-ai`. The full suite then passed again
+from that checkout: **1,377 passed, one skipped** in 194.43 seconds. The only
+subsequent changes record completion in this report and the plan. The checkout
+loads all 12 entries in the pinned corpus as baseline-test projects. Nothing
+was pushed remotely. Existing untracked user files are untouched.
+
+The managed feature worktree at
+`/Users/matt/.codex/worktrees/swagger-corpus-success/refinery-ai` and its ignored
+corpus/runtime artifacts remain available for inspection and reproduction.
+
 ## Shop follow-up: excluded by user decision
 
 The earlier target `4463838b9e1cc9ac8ff4175a649818a93637afb5` compiles on

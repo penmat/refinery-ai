@@ -60,7 +60,7 @@ Own `evals/verify_swagger_documentation.py` and Maven fixture under `tests/fixtu
 - [x] Classify real failures and fix reproducible migration defects with focused regressions; retry affected projects.
 - [x] Report targets, executed/skipped tests, findings and unresolved blockers separately; do not call needs_review completed.
 - [x] Full Python suite (1,377 passed, one skipped), lint/types/format, independent review and completion report.
-- [ ] Commit and integrate locally into main under the existing user authorization; verify the merged result.
+- [x] Commit and integrate locally into main under the existing user authorization; merged checkout passed 1,377 tests with one skipped. Preserve the host-managed evidence worktree.
 
 ### Runtime preservation defects discovered during Task 5
 
