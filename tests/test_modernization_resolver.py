@@ -1,3 +1,5 @@
+import pytest
+
 from refinery_ai.config import Settings
 from refinery_ai.models import BuildSystem, DiscoverySnapshot
 from refinery_ai.modernization.evidence import ProjectEvidence
@@ -225,7 +227,12 @@ def test_model_cannot_label_dependency_upgrade_as_source(tmp_path):
     assert not objective.transformations
 
 
-def test_major_framework_destination_has_atomic_exact_transformation(tmp_path):
+@pytest.mark.parametrize("security_dialect", [False, True])
+def test_major_framework_destination_has_atomic_exact_transformation(
+    tmp_path, monkeypatch, security_dialect
+):
+    from refinery_ai.models import Dependency
+    from refinery_ai.modernization.versions import VersionCandidateProvider
     from refinery_ai.recipes.sources import RecipeSource
 
     observed = evidence(tmp_path)
@@ -237,6 +244,29 @@ def test_major_framework_destination_has_atomic_exact_transformation(tmp_path):
             "kind": "parent",
         }
     }
+    if security_dialect:
+        from pathlib import Path
+
+        (tmp_path / "pom.xml").write_text("""<project><modelVersion>4.0.0</modelVersion>
+        <parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>2.7.18</version></parent>
+        <dependencies><dependency><groupId>org.thymeleaf.extras</groupId>
+        <artifactId>thymeleaf-extras-springsecurity5</artifactId><version>3.0.5.RELEASE</version>
+        </dependency></dependencies></project>""")
+        observed.snapshot.build_files = [Path("pom.xml")]
+        observed.snapshot.dependencies.append(
+            Dependency(
+                group="org.thymeleaf.extras",
+                artifact="thymeleaf-extras-springsecurity5",
+                version="3.0.5.RELEASE",
+            )
+        )
+        monkeypatch.setattr(
+            VersionCandidateProvider,
+            "managed_versions",
+            lambda *args, **kwargs: {
+                ("org.thymeleaf.extras", "thymeleaf-extras-springsecurity6"): "3.1.5.RELEASE"
+            },
+        )
 
     class MajorPlanner:
         def resolve(self, request):
@@ -270,6 +300,8 @@ def test_major_framework_destination_has_atomic_exact_transformation(tmp_path):
     step = next(o for o in result.objectives if o.id == "spring-boot").transformations[0]
     assert step.options["newVersion"] == "3.5.16"
     assert step.options["migrateJakarta"] is True
+    if security_dialect:
+        assert step.options["thymeleafSecurityVersion"] == "3.1.5.RELEASE"
 
 
 def test_source_finding_predicate_is_preserved(tmp_path):

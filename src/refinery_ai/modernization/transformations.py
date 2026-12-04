@@ -39,8 +39,37 @@ def validate_options(recipe: str, options: dict[str, str | int | bool]) -> None:
         exact_version(options["newVersion"])
         return
     if recipe in {"refinery.UpgradeSpringBoot", "refinery.PrepareJavaFramework"}:
-        if set(options) != {"groupId", "artifactId", "newVersion", "migrateJakarta"}:
+        required = {"groupId", "artifactId", "newVersion", "migrateJakarta"}
+        companions = {
+            "thymeleafVersion",
+            "thymeleafSecurityVersion",
+            "mybatisVersion",
+            "legacyJaxbVersion",
+            "removeLegacyAzureBom",
+            "migrateLegacyGoogleSso",
+            "preserveLegacyHibernateSequence",
+        }
+        if not required <= options.keys() or options.keys() - required - companions:
             raise ValueError("Unsupported framework options")
+        for name in options.keys() & companions:
+            value = options[name]
+            if recipe != "refinery.UpgradeSpringBoot" or not str(options["newVersion"]).startswith(
+                "3."
+            ):
+                raise ValueError("Companion replacement requires an exact Boot 3 destination")
+            if name in {
+                "removeLegacyAzureBom",
+                "migrateLegacyGoogleSso",
+                "preserveLegacyHibernateSequence",
+            }:
+                if value is not True:
+                    raise ValueError("Compatibility flags must be explicitly enabled")
+                continue
+            if not isinstance(value, str):
+                raise ValueError("Exact companion version required")
+            exact_version(value)
+            if name == "legacyJaxbVersion" and value != "2.3.1":
+                raise ValueError("Only verified legacy JAXB 2.3.1 is supported")
         if (
             options["groupId"] != "org.springframework.boot"
             or options["artifactId"]
@@ -50,7 +79,7 @@ def validate_options(recipe: str, options: dict[str, str | int | bool]) -> None:
             raise ValueError("Unsupported framework owner")
         validate_options(
             "org.openrewrite.maven.UpgradeDependencyVersion",
-            {k: v for k, v in options.items() if k != "migrateJakarta"},
+            {k: v for k, v in options.items() if k in {"groupId", "artifactId", "newVersion"}},
         )
         return
     version_recipes = DEPENDENCY_RECIPES | {"org.openrewrite.maven.UpgradePluginVersion"}
@@ -129,7 +158,9 @@ def recipe_entries(
         if options["artifactId"] == "spring-boot-starter-parent"
         else "org.openrewrite.maven.UpgradeDependencyVersion"
     )
-    entries = [{pin: {k: v for k, v in options.items() if k != "migrateJakarta"}}]
+    entries = [
+        {pin: {k: v for k, v in options.items() if k in {"groupId", "artifactId", "newVersion"}}}
+    ]
     if str(options["newVersion"]).startswith("2."):
         # Scan attributed validation usage before changing the parent removes its
         # old transitive API. The starter follows the exact destination release.
@@ -165,4 +196,64 @@ def recipe_entries(
                     }
                 }
             )
+    from refinery_ai.modernization.boot_companions import THYMELEAF_COMPANIONS
+
+    for group, previous, replacement, option in THYMELEAF_COMPANIONS:
+        if option not in options:
+            continue
+        entries.extend(
+            [
+                {
+                    "org.openrewrite.maven.ChangeDependencyGroupIdAndArtifactId": {
+                        "oldGroupId": group,
+                        "oldArtifactId": previous,
+                        "newArtifactId": replacement,
+                        "newVersion": options[option],
+                        "overrideManagedVersion": False,
+                    }
+                },
+                {
+                    "org.openrewrite.java.ChangePackage": {
+                        "oldPackageName": "org.thymeleaf.spring5"
+                        if option == "thymeleafVersion"
+                        else "org.thymeleaf.extras.springsecurity5",
+                        "newPackageName": "org.thymeleaf.spring6"
+                        if option == "thymeleafVersion"
+                        else "org.thymeleaf.extras.springsecurity6",
+                        "recursive": True,
+                    }
+                },
+            ]
+        )
+    if "mybatisVersion" in options:
+        entries.append(
+            {
+                "org.openrewrite.maven.UpgradeDependencyVersion": {
+                    "groupId": "org.mybatis.spring.boot",
+                    "artifactId": "mybatis-spring-boot-starter",
+                    "newVersion": options["mybatisVersion"],
+                }
+            }
+        )
+    if options.get("removeLegacyAzureBom"):
+        entries.append(
+            {
+                "org.openrewrite.maven.RemoveManagedDependency": {
+                    "groupId": "com.microsoft.azure",
+                    "artifactId": "azure-spring-boot-bom",
+                }
+            }
+        )
+    if "legacyJaxbVersion" in options:
+        entries.append(
+            {
+                "org.openrewrite.maven.AddDependency": {
+                    "groupId": "javax.xml.bind",
+                    "artifactId": "jaxb-api",
+                    "version": options["legacyJaxbVersion"],
+                    "onlyIfUsing": "io.jsonwebtoken..*",
+                    "acceptTransitive": False,
+                }
+            }
+        )
     return entries

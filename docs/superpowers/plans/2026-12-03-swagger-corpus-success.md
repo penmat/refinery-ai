@@ -52,7 +52,7 @@ Interfaces: keep existing `convert_source` API for version1, add version dispatc
 Own `evals/verify_swagger_documentation.py` and Maven fixture under `tests/fixtures/documentation/runtime`.
 - [x] Create reproducible runtime test of converted real configurations with representative controllers and excluded routes; prove pre-fix failure.
 - [x] Request actual `/v3/api-docs` with Boot3.5/Springdoc2.8; assert metadata, paths, annotations, optional token and ignored types.
-- [ ] Migrate both real projects through production path and inspect actual docs; document isolation/mocking limits.
+- [x] Migrate both real projects through production path and inspect actual docs; document isolation/mocking limits.
 
 ### Task 5: Corpus verification and integration
 
@@ -60,3 +60,12 @@ Own `evals/verify_swagger_documentation.py` and Maven fixture under `tests/fixtu
 - [ ] Classify real failures and fix reproducible migration defects with focused regressions; retry affected projects.
 - [ ] Report targets, executed/skipped tests, findings and unresolved blockers separately; do not call needs_review completed.
 - [ ] Full Python suite, lint/types/format, independent review, completion report and commit; integrate per user authorization.
+
+### Runtime preservation defects discovered during Task 5
+
+- [x] Reproduce Shop anonymous login/registration redirects; preserve its original security fallback and user-details service registration.
+- [x] Restore the Spring Security 6 Thymeleaf dialect using the exact destination BOM version; verify actual USER/ADMIN page rendering.
+- [x] Reproduce Newbee full-app startup failure with MyBatis 2; verify required MyBatis 3.0.5 compatibility against all actual mapper registrations without database connections.
+- [x] Integrate bounded Kid Bank OAuth2 conversion, unused legacy BOM removal and original Flyway sequence preservation; verify the real login callback, principal, roles, logout and schema-generated identifiers.
+- [x] Replace Petclinic's inferred required fields with restoration of original read-only identifier validation; keep its optional API fields optional and preserve unrelated managed entities during deletion.
+- [x] Verify ownership boundaries and saved-plan compatibility for all new optional Boot conversion fields; review and run the complete suite after integration.

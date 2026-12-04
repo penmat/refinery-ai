@@ -130,9 +130,14 @@ class OpenRewriteAdapter:
                     environment=environment,
                 )
         if options:
+            from refinery_ai.boot_source_support import (
+                apply_boot_source_edits,
+                prepare_boot_source_edits,
+            )
             from refinery_ai.modernization.transformations import recipe_entries, validate_options
 
             validate_options(recipe, options)
+            prepare_boot_source_edits(snapshot.repository, options)
             with tempfile.TemporaryDirectory(prefix="refinery-recipe-") as directory:
                 config = Path(directory) / "rewrite.yml"
                 wrapper = "refinery.generated.DependencyUpgrade"
@@ -151,12 +156,26 @@ class OpenRewriteAdapter:
                     snapshot, wrapper, apply=apply, recipe_artifact=recipe_artifact
                 )
                 command.append(f"-Drewrite.configLocation={config}")
-                return verify(
+                result = verify(
                     self._working_directory(snapshot),
                     command,
                     timeout=timeout,
                     environment=environment,
                 )
+                if result.green and apply:
+                    try:
+                        changes = prepare_boot_source_edits(snapshot.repository, options)
+                        apply_boot_source_edits(changes)
+                        if changes:
+                            result = result.model_copy(
+                                update={
+                                    "stdout": result.stdout
+                                    + "\nApplied saved Boot source compatibility edits"
+                                }
+                            )
+                    except (ValueError, OSError) as error:
+                        return result.model_copy(update={"exit_code": 1, "stderr": str(error)})
+                return result
         command = self._command(snapshot, recipe, apply=apply, recipe_artifact=recipe_artifact)
         return verify(
             self._working_directory(snapshot),

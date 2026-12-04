@@ -123,6 +123,12 @@ configuration or annotation members remain explicit blockers. Existing saved
 documentation plans retain their original conversion rules; generate a fresh
 plan to use the expanded conversion.
 
+Fresh Boot 3 plans also pin required companion dependencies for the supported
+Thymeleaf, MyBatis and legacy JJWT shapes. Recognized legacy Google SSO and
+Flyway sequence configurations receive bounded conversions that preserve login,
+roles and existing schema ownership. Unrecognized or conflicting configurations
+require review. Existing saved plans retain their original options.
+
 Run the real MVC documentation regression fixtures with
 `uv run python evals/verify_swagger_documentation.py --offline` after caching the
 Maven dependencies (omit `--offline` to allow downloads). The harness requests

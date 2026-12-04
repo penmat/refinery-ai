@@ -25,6 +25,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.beans.factory.support.RootBeanDefinition;
 import org.springframework.boot.SpringBootVersion;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -64,8 +65,7 @@ class RealDocumentationTest {
         "org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration",
         "org.springframework.boot.autoconfigure.jdbc.JdbcTemplateAutoConfiguration",
         "org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration",
-        "org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration",
-        "org.mybatis.spring.boot.autoconfigure.MybatisAutoConfiguration"
+        "org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration"
     })
     static class DocumentationApplication {}
 
@@ -143,6 +143,11 @@ class RealDocumentationTest {
                         Object instance = mock(type);
                         doubles.put(type, instance);
                         String name = Introspector.decapitalize(type.getSimpleName());
+                        // MVC inspects Converter bean definitions for generic
+                        // type metadata; a manually registered singleton alone
+                        // has no definition. Keep the supplied double and expose
+                        // its actual declared type without constructing services.
+                        factory.registerBeanDefinition(name, new RootBeanDefinition(type));
                         factory.registerSingleton(name, instance);
                         aliases.stream().filter(alias -> !alias.equals(name))
                                 .forEach(alias -> factory.registerAlias(name, alias));
@@ -151,6 +156,10 @@ class RealDocumentationTest {
                 .run("--server.port=0", "--spring.main.banner-mode=off",
                         "--spring.config.location=optional:file:" + artifacts.resolve("empty-config") + "/");
 
+        // Legacy MyBatis jars are not Boot 3 auto-configuration candidates, so
+        // naming them in excludeName is invalid. With no DataSource and no
+        // application scan, neither legacy nor current MyBatis starts a database.
+        assertTrue(context.getBeansOfType(javax.sql.DataSource.class).isEmpty());
         var mappings = context.getBean("requestMappingHandlerMapping", RequestMappingHandlerMapping.class);
         List<Map<String, Object>> inventory = new ArrayList<>();
         boolean outsideRegistered = false;

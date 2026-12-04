@@ -315,6 +315,27 @@ def _resolve_intent_once(
                 )
                 if documentation_step is not None:
                     steps = [documentation_step]
+                from refinery_ai.modernization.boot_companions import companion_options
+
+                companions = companion_options(
+                    evidence.snapshot,
+                    selected_boot,
+                    VersionCandidateProvider(root / settings.state_directory / "cache/versions"),
+                )
+                for step in steps:
+                    step.options.update(companions)
+                if selected_boot.startswith("3."):
+                    from refinery_ai.hibernate_sequence_support import (
+                        prepare_hibernate_sequence_edits,
+                    )
+                    from refinery_ai.oauth2_support import prepare_oauth2_edits
+
+                    if prepare_oauth2_edits(root):
+                        for step in steps:
+                            step.options["migrateLegacyGoogleSso"] = True
+                    if prepare_hibernate_sequence_edits(root):
+                        for step in steps:
+                            step.options["preserveLegacyHibernateSequence"] = True
                 limitations.append(
                     "Framework migration uses an exact owner upgrade and bounded "
                     "Jakarta namespace changes; additional API changes must pass "

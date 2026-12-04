@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
 from refinery_ai.migrations.repair import repair_result as _result
 from refinery_ai.models import RecipeRecommendation, VerificationResult
@@ -1157,30 +1158,50 @@ def migrate_web_security_configurer_adapter(
             "import org.springframework.security.web.SecurityFilterChain;\n",
         )
         updated = updated.replace(" extends WebSecurityConfigurerAdapter", "")
-        updated = re.sub(
-            r"\n\s*/\*~~\(Migrate manually.*?\)~~>\*/@Override\s*\n"
-            r"\s*protected void configure\(AuthenticationManagerBuilder auth\)"
-            r" throws Exception \{.*?\n\s*\}\n",
-            "\n",
-            updated,
-            count=1,
-            flags=re.DOTALL,
+        # The adapter hook is not inherited once the superclass is removed. Transfer
+        # only a single, fully understood service registration; never discard custom auth.
+        authentication = re.compile(
+            r"\s*(?:/\*~~\(Migrate manually.*?\)~~>\*/)?@Override\s*"
+            r"protected void configure\(AuthenticationManagerBuilder auth\)"
+            r" throws Exception \{(?P<body>[^{}]*)\}",
+            re.DOTALL,
         )
+        hooks = list(authentication.finditer(updated))
+        hook_references = re.findall(r"\bconfigure\s*\(\s*AuthenticationManagerBuilder\b", updated)
+        authentication_statement = ""
+        if hook_references:
+            if len(hooks) != 1 or len(hook_references) != 1:
+                continue
+            registration = re.fullmatch(
+                r"\s*auth\.userDetailsService\(\s*(?P<service>(?:this\.)?[A-Za-z_$][\w$]*)"
+                r"\s*\);\s*",
+                hooks[0]["body"],
+            )
+            if registration is None:
+                continue
+            authentication_statement = (
+                f"\n        http.userDetailsService({registration['service']});"
+            )
+            updated = updated[: hooks[0].start()] + updated[hooks[0].end() :]
         security_method = re.compile(
             r"\s*@Override\s*\n\s*protected void configure\(HttpSecurity http\)"
             r" throws Exception \{(?P<body>.*?)\n\s*\}",
             re.DOTALL,
         )
 
-        def replace_security_method(match: re.Match[str]) -> str:
+        def replace_security_method(
+            match: re.Match[str], authentication_statement: str = authentication_statement
+        ) -> str:
             body = match.group("body")
-            body = body.replace(".authorizeRequests()", ".authorizeHttpRequests()")
+            # Keep FilterSecurityInterceptor's existing unmatched-request policy.
+            # authorizeHttpRequests uses a different filter and defaults unmatched
+            # requests to deny, including custom login/registration endpoints.
             body = body.replace(".antMatchers(", ".requestMatchers(")
             return (
                 "\n    @Bean\n"
                 "    public SecurityFilterChain securityFilterChain(HttpSecurity http) "
                 "throws Exception {"
-                f"{body}\n"
+                f"{authentication_statement}{body}\n"
                 "        return http.build();\n"
                 "    }"
             )
@@ -1641,7 +1662,7 @@ def configure_boot3_test_compatibility(
             if updated != content:
                 pom.write_text(updated)
                 repairs.append("enabled Jakarta Bean Validation in generated OpenAPI DTOs")
-        repairs.extend(_require_nonempty_openapi_fields(repository, diagnostic))
+        repairs.extend(_restore_readonly_required_validation(repository, diagnostic))
 
     if _HIBERNATE6_QUERY_FAILURE in diagnostic:
         replacements = {
@@ -1670,21 +1691,28 @@ def configure_boot3_test_compatibility(
         if transient_pet_type in diagnostic:
             for path in repository.glob("src/main/java/**/*PetTypeRepositoryImpl.java"):
                 content = path.read_text(errors="replace")
-                updated = re.sub(
+                final_delete = re.compile(
+                    r'this\.em\.createQuery\("DELETE FROM PetType pettype WHERE id="\s*\+\s*'
+                    r"(?P<id>[A-Za-z_$][\w$]*|petType\.getId\(\))\)\.executeUpdate\(\);"
+                )
+                early_remove = re.compile(
                     r"(?m)^\s*this\.em\.remove\(this\.em\.contains\(petType\) \? petType : "
-                    r"this\.em\.merge\(petType\)\);\s*\n",
-                    "",
-                    content,
+                    r"this\.em\.merge\(petType\)\);\s*\n"
+                )
+                if (
+                    len(list(final_delete.finditer(content))) != 1
+                    or len(list(early_remove.finditer(content))) != 1
+                    or "this.em.clear();" in content
+                ):
+                    continue
+                updated = early_remove.sub("", content, count=1)
+                # Bulk deletion leaves the parent cached. Evict only that identity;
+                # clear() would silently detach unrelated work in an enclosing transaction.
+                updated = final_delete.sub(
+                    r"\g<0>\n        this.em.detach(this.em.getReference(PetType.class, \g<id>));",
+                    updated,
                     count=1,
                 )
-                if updated != content and "this.em.clear();" not in updated:
-                    updated = re.sub(
-                        r'(this\.em\.createQuery\("DELETE FROM PetType pettype WHERE id="[^\n]+'
-                        r"\.executeUpdate\(\);)",
-                        r"\1\n        this.em.clear();",
-                        updated,
-                        count=1,
-                    )
                 if updated != content:
                     path.write_text(updated)
                     repairs.append(
@@ -1707,43 +1735,111 @@ def configure_boot3_test_compatibility(
     return tuple(repairs)
 
 
-def _require_nonempty_openapi_fields(repository: Path, diagnostic: str) -> tuple[str, ...]:
-    """Make non-empty request fields explicit when newer generators honor readOnly."""
+def _restore_readonly_required_validation(repository: Path, diagnostic: str) -> tuple[str, ...]:
+    """Restore 5.2.1's required/readOnly validation without changing API required lists.
 
-    controllers = set(re.findall(r"([A-Z][A-Za-z0-9]+)RestControllerTests", diagnostic))
+    The verified Spring generator 5.2.1 -> 6.6.0 transition drops @NotNull for
+    these properties. minLength alone never makes an optional property required.
+    Keep this repair bounded to that known generator configuration and its input.
+    """
+    import xml.etree.ElementTree as ET
+
+    import yaml  # type: ignore[import-untyped]
+
+    try:
+        pom = ET.fromstring((repository / "pom.xml").read_text())
+    except (OSError, ET.ParseError):
+        return ()
+    if pom.findtext(".//{*}properties/{*}openapi-generator-maven-plugin.version") != "5.2.1":
+        return ()
+    specs: set[Path] = set()
+    for plugin in pom.findall(".//{*}plugin"):
+        if (
+            plugin.findtext("{*}groupId") != "org.openapitools"
+            or plugin.findtext("{*}artifactId") != "openapi-generator-maven-plugin"
+            or plugin.findtext("{*}version") != "6.6.0"
+        ):
+            continue
+        for config in plugin.findall(".//{*}configuration"):
+            spec = config.findtext("{*}inputSpec", "")
+            matched = re.fullmatch(
+                r"\$\{project\.basedir\}/(src/main/resources/[\w.-]+\.ya?ml)", spec
+            )
+            if (
+                matched
+                and config.findtext("{*}generatorName") == "spring"
+                and config.findtext("{*}configOptions/{*}useSpringBoot3") == "true"
+            ):
+                path = repository / matched[1]
+                if path.is_file() and path.resolve().is_relative_to(repository.resolve()):
+                    specs.add(path)
+
+    def fields(node: Any) -> dict[str, Any]:
+        if not isinstance(node, yaml.MappingNode) or node.flow_style:
+            return {}
+        if any(not isinstance(key, yaml.ScalarNode) for key, _ in node.value):
+            return {}
+        result = {key.value: value for key, value in node.value}
+        return result if len(result) == len(node.value) else {}
+
+    controllers = {
+        name
+        for line in diagnostic.splitlines()
+        if _BOOT3_VALIDATION_FAILURE in line
+        for name in re.findall(r"([A-Z][A-Za-z0-9]+)RestControllerTests", line)
+    }
     repairs: list[str] = []
-    for path in sorted((repository / "src/main/resources").glob("*.y*ml")):
-        content = path.read_text(errors="replace")
+    for path in sorted(specs):
+        content = path.read_text()
+        try:
+            root = fields(yaml.compose(content))
+        except yaml.YAMLError:
+            continue
+        schemas = fields(fields(root.get("components")).get("schemas"))
+        insertions: dict[int, str] = {}
+        for name in sorted(controllers):
+            schema = fields(schemas.get(name))
+            required = schema.get("required")
+            properties = schema.get("properties")
+            if (
+                not isinstance(required, yaml.SequenceNode)
+                or properties is None
+                or not fields(properties)
+            ):
+                continue
+            required_names = {
+                item.value for item in required.value if isinstance(item, yaml.ScalarNode)
+            }
+            for key, node in properties.value:
+                metadata = fields(node)
+                readonly = metadata.get("readOnly")
+                nullable = metadata.get("nullable")
+                if (
+                    key.value not in required_names
+                    or not isinstance(readonly, yaml.ScalarNode)
+                    or readonly.tag != "tag:yaml.org,2002:bool"
+                    or readonly.value.lower() != "true"
+                    or (isinstance(nullable, yaml.ScalarNode) and nullable.value.lower() == "true")
+                    or "x-field-extra-annotation" in metadata
+                ):
+                    continue
+                index = node.start_mark.index
+                prefix = content[content.rfind("\n", 0, index) + 1 : index]
+                # Aliases, anchors and flow-style values are outside this bounded edit.
+                if index <= key.end_mark.index or prefix.strip():
+                    continue
+                insertions[index] = (
+                    'x-field-extra-annotation: "@jakarta.validation.constraints.NotNull"\n' + prefix
+                )
         updated = content
-        for schema in controllers:
-            pattern = re.compile(
-                rf"(?ms)^(?P<indent>[ ]+){re.escape(schema)}:\n"
-                rf"(?P<body>.*?)(?=^(?P=indent)[A-Za-z0-9_.-]+:\n|\Z)"
-            )
-            match = pattern.search(updated)
-            if match is None:
-                continue
-            body = match.group("body")
-            candidates = re.findall(
-                r"(?ms)^ {8}([A-Za-z0-9_.-]+):\n"
-                r"(?:(?!^ {8}[A-Za-z0-9_.-]+:).)*?^ {10}minLength: [1-9][0-9]*$",
-                body,
-            )
-            required = set(re.findall(r"(?m)^ {8}- ([A-Za-z0-9_.-]+)$", body))
-            missing = [candidate for candidate in candidates if candidate not in required]
-            if not missing or "      required:\n" not in body:
-                continue
-            insertion = "".join(f"        - {candidate}\n" for candidate in missing)
-            body = re.sub(
-                r"(?m)(^      required:\n(?:        - [^\n]+\n)+)",
-                rf"\g<1>{insertion}",
-                body,
-                count=1,
-            )
-            updated = updated[: match.start("body")] + body + updated[match.end("body") :]
-            repairs.append(f"required non-empty {schema} fields in {path.relative_to(repository)}")
+        for index, annotation in sorted(insertions.items(), reverse=True):
+            updated = updated[:index] + annotation + updated[index:]
         if updated != content:
             path.write_text(updated)
+            repairs.append(
+                "restored existing required/readOnly DTO validation in "
+                f"{path.relative_to(repository)}"
+            )
     return tuple(repairs)
 
 

@@ -1648,7 +1648,7 @@ def test_deterministic_repair_migrates_security_adapter(
     updated = source.read_text()
     assert "WebSecurityConfigurerAdapter" not in updated
     assert "SecurityFilterChain securityFilterChain" in updated
-    assert 'authorizeHttpRequests().requestMatchers("/")' in updated
+    assert 'authorizeRequests().requestMatchers("/")' in updated
     assert "return http.build();" in updated
 
 
@@ -2456,10 +2456,13 @@ def test_boot35_repair_preserves_trailing_slash_routes_and_delete_order(
     assert repairs
     assert '@GetMapping(value = {"", "/"}' in controller.read_text()
     assert "this.em.remove" not in repository.read_text()
-    assert "this.em.clear();" in repository.read_text()
+    assert (
+        "this.em.detach(this.em.getReference(PetType.class, petType.getId()));"
+        in repository.read_text()
+    )
 
 
-def test_boot3_repair_requires_nonempty_openapi_request_fields(tmp_path: Path) -> None:
+def test_boot3_repair_does_not_infer_required_without_generator_provenance(tmp_path: Path) -> None:
     pom = tmp_path / "pom.xml"
     pom.write_text(
         "<project><artifactId>openapi-generator-maven-plugin</artifactId>"
@@ -2496,8 +2499,8 @@ def test_boot3_repair_requires_nonempty_openapi_request_fields(tmp_path: Path) -
 
     repairs = configure_boot3_test_compatibility(tmp_path, failure)
 
-    assert repairs
-    assert "      required:\n        - id\n        - name\n" in spec.read_text()
+    assert not repairs
+    assert "      required:\n        - id\n    User:" in spec.read_text()
 
 
 def test_boot3_repair_does_not_rewrite_jdbc_sql_and_can_restore_old_damage(
@@ -2585,3 +2588,277 @@ def test_wrapper_security_repair_preserves_authentication_hook_import(tmp_path: 
     assert "configureGlobal(AuthenticationManagerBuilder auth)" in updated
     assert "auth.jdbcAuthentication().dataSource(dataSource);" in updated
     assert "return http.build();" in updated
+
+
+@pytest.mark.parametrize(
+    "terminal", ["", ".anyRequest().authenticated()", ".anyRequest().denyAll()"]
+)
+def test_adapter_repair_preserves_legacy_unmatched_request_policy(
+    tmp_path: Path, terminal: str
+) -> None:
+    from refinery_ai.migrations.deterministic_repair import migrate_web_security_configurer_adapter
+
+    source = tmp_path / "WebSecurityConfig.java"
+    source.write_text(
+        "import org.springframework.security.config.annotation.web.configuration."
+        "WebSecurityConfigurerAdapter;\n"
+        "class WebSecurityConfig extends WebSecurityConfigurerAdapter {\n"
+        " @Override\n protected void configure(HttpSecurity http) throws Exception {\n"
+        '  http.authorizeRequests().antMatchers("/panel").hasRole("ADMIN")'
+        '.antMatchers("/resources/**").permitAll()' + terminal + "\n"
+        '   .and().formLogin().loginPage("/login.html").failureUrl("/login-error.html");\n'
+        " }\n}\n"
+    )
+    failure = VerificationResult(
+        command=["mvn", "test"],
+        exit_code=1,
+        stderr="cannot find symbol: class WebSecurityConfigurerAdapter",
+        duration_seconds=0,
+    )
+
+    assert migrate_web_security_configurer_adapter(tmp_path, failure) == (source.name,)
+
+    updated = source.read_text()
+    assert 'authorizeRequests().requestMatchers("/panel").hasRole("ADMIN")' in updated
+    assert '.requestMatchers("/resources/**").permitAll()' + terminal in updated
+    assert updated.count(".anyRequest()") == bool(terminal)
+    assert 'formLogin().loginPage("/login.html").failureUrl("/login-error.html")' in updated
+
+
+@pytest.mark.parametrize("marker", ["", "/*~~(Migrate manually)~~>*/"])
+def test_adapter_repair_transfers_explicit_user_details_service_hook(
+    tmp_path: Path, marker: str
+) -> None:
+    from refinery_ai.migrations.deterministic_repair import migrate_web_security_configurer_adapter
+
+    source = tmp_path / "WebSecurityConfig.java"
+    source.write_text(
+        "import org.springframework.security.config.annotation.web.configuration."
+        "WebSecurityConfigurerAdapter;\n"
+        "import org.springframework.security.config.annotation.authentication.builders."
+        "AuthenticationManagerBuilder;\n"
+        "class WebSecurityConfig extends WebSecurityConfigurerAdapter {\n" + marker + "@Override\n"
+        " protected void configure(AuthenticationManagerBuilder auth) throws Exception {\n"
+        "  auth.userDetailsService(userDetailsService);\n }\n"
+        " @Override\n protected void configure(HttpSecurity http) throws Exception {\n"
+        '  http.authorizeRequests().antMatchers("/panel").hasRole("ADMIN");\n'
+        " }\n}\n"
+    )
+    failure = VerificationResult(
+        command=["mvn", "test"],
+        exit_code=1,
+        stderr="cannot find symbol: class WebSecurityConfigurerAdapter",
+        duration_seconds=0,
+    )
+
+    assert migrate_web_security_configurer_adapter(tmp_path, failure) == (source.name,)
+
+    updated = source.read_text()
+    assert "http.userDetailsService(userDetailsService);" in updated
+    assert "configure(AuthenticationManagerBuilder auth)" not in updated
+    assert "AuthenticationManagerBuilder;" not in updated
+    assert updated.index("http.userDetailsService(") < updated.index("http.authorizeRequests()")
+
+
+@pytest.mark.parametrize("marker", ["", "/*~~(Migrate manually)~~>*/"])
+def test_adapter_repair_leaves_unrecognized_authentication_hook_untouched(
+    tmp_path: Path, marker: str
+) -> None:
+    from refinery_ai.migrations.deterministic_repair import migrate_web_security_configurer_adapter
+
+    source = tmp_path / "WebSecurityConfig.java"
+    original = (
+        "import org.springframework.security.config.annotation.web.configuration."
+        "WebSecurityConfigurerAdapter;\n"
+        "class WebSecurityConfig extends WebSecurityConfigurerAdapter {\n" + marker + "@Override\n"
+        " protected void configure(AuthenticationManagerBuilder auth) throws Exception {\n"
+        "  auth.authenticationProvider(customProvider);\n }\n"
+        " @Override\n protected void configure(HttpSecurity http) throws Exception {\n"
+        '  http.authorizeRequests().antMatchers("/panel").hasRole("ADMIN");\n'
+        " }\n}\n"
+    )
+    source.write_text(original)
+    failure = VerificationResult(
+        command=["mvn", "test"],
+        exit_code=1,
+        stderr="cannot find symbol: class WebSecurityConfigurerAdapter",
+        duration_seconds=0,
+    )
+
+    assert migrate_web_security_configurer_adapter(tmp_path, failure) == ()
+    assert source.read_text() == original
+
+
+def _legacy_openapi_validation_pom() -> str:
+    return """<project>
+  <properties><openapi-generator-maven-plugin.version>5.2.1</openapi-generator-maven-plugin.version></properties>
+  <build><plugins><plugin>
+    <groupId>org.openapitools</groupId><artifactId>openapi-generator-maven-plugin</artifactId>
+    <version>6.6.0</version><configuration>
+      <inputSpec>${project.basedir}/src/main/resources/api-docs.yml</inputSpec>
+      <generatorName>spring</generatorName><configOptions>
+        <useSpringBoot3>true</useSpringBoot3><useBeanValidation>true</useBeanValidation>
+      </configOptions>
+    </configuration>
+  </plugin></plugins></build>
+</project>"""
+
+
+def test_openapi_repair_does_not_infer_required_fields_from_test_summary(tmp_path: Path) -> None:
+    import yaml
+
+    (tmp_path / "pom.xml").write_text(_legacy_openapi_validation_pom())
+    spec = tmp_path / "src/main/resources/api-docs.yml"
+    spec.parent.mkdir(parents=True)
+    original = """openapi: 3.0.0
+components:
+  schemas:
+    PetType:
+      properties:
+        name:
+          type: string
+          minLength: 1
+      required:
+        - id
+    User:
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          minLength: 1
+      required:
+        - username
+"""
+    spec.write_text(original)
+    failure = VerificationResult(
+        command=["mvn", "test"],
+        exit_code=1,
+        duration_seconds=0,
+        stdout="PetTypeRestControllerTests Status expected:<400> but was:<201>\n"
+        "UserRestControllerTests: Tests run: 2, Failures: 0",
+    )
+
+    assert configure_boot3_test_compatibility(tmp_path, failure) == ()
+    assert spec.read_text() == original
+    assert yaml.safe_load(spec.read_text())["components"]["schemas"]["User"]["required"] == [
+        "username"
+    ]
+
+
+def test_openapi_repair_restores_only_existing_required_readonly_validation(tmp_path: Path) -> None:
+    import yaml
+
+    (tmp_path / "pom.xml").write_text(_legacy_openapi_validation_pom())
+    spec = tmp_path / "src/main/resources/api-docs.yml"
+    spec.parent.mkdir(parents=True)
+    original = """openapi: 3.0.0
+components:
+  schemas:
+    PetType:
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name: # Keep name optional and retain this comment.
+          type: string
+          minLength: 1
+      required:
+        - id
+"""
+    spec.write_text(original)
+    failure = VerificationResult(
+        command=["mvn", "test"],
+        exit_code=1,
+        duration_seconds=0,
+        stdout="PetTypeRestControllerTests Status expected:<400> but was:<201>",
+    )
+
+    assert configure_boot3_test_compatibility(tmp_path, failure)
+    parsed = yaml.safe_load(spec.read_text())["components"]["schemas"]["PetType"]
+    assert parsed["required"] == ["id"]
+    assert (
+        parsed["properties"]["id"]["x-field-extra-annotation"]
+        == "@jakarta.validation.constraints.NotNull"
+    )
+    assert parsed["properties"]["name"] == {"type": "string", "minLength": 1}
+    assert "# Keep name optional and retain this comment." in spec.read_text()
+    first = spec.read_text()
+    assert configure_boot3_test_compatibility(tmp_path, failure) == ()
+    assert spec.read_text() == first
+
+
+def test_pet_type_delete_repair_preserves_unrelated_persistence_context(tmp_path: Path) -> None:
+    source = tmp_path / "src/main/java/example/jpa/JpaPetTypeRepositoryImpl.java"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "class JpaPetTypeRepositoryImpl { void delete(PetType petType) {\n"
+        " this.em.remove(this.em.contains(petType) ? petType : this.em.merge(petType));\n"
+        " Integer petTypeId = petType.getId();\n"
+        ' this.em.createQuery("DELETE FROM PetType pettype WHERE id=" + petTypeId)'
+        ".executeUpdate();\n"
+        "}}\n"
+    )
+    failure = VerificationResult(
+        command=["mvn", "test"],
+        exit_code=1,
+        duration_seconds=0,
+        stdout="InvalidDataAccessApiUsage TransientObjectException: persistent instance references "
+        "an unsaved transient instance of 'org.springframework.samples.petclinic.model.PetType'",
+    )
+
+    assert configure_boot3_test_compatibility(tmp_path, failure)
+    updated = source.read_text()
+    assert "this.em.clear()" not in updated
+    assert "this.em.detach(this.em.getReference(PetType.class, petTypeId));" in updated
+    assert "this.em.remove(" not in updated
+    assert updated.index(".executeUpdate();") < updated.index("this.em.detach(")
+
+
+def test_pet_type_delete_repair_requires_recognized_bulk_delete(tmp_path: Path) -> None:
+    source = tmp_path / "src/main/java/example/jpa/JpaPetTypeRepositoryImpl.java"
+    source.parent.mkdir(parents=True)
+    original = (
+        "class JpaPetTypeRepositoryImpl { void delete(PetType petType) {\n"
+        " this.em.remove(this.em.contains(petType) ? petType : this.em.merge(petType));\n"
+        "}}\n"
+    )
+    source.write_text(original)
+    failure = VerificationResult(
+        command=["mvn", "test"],
+        exit_code=1,
+        duration_seconds=0,
+        stdout="InvalidDataAccessApiUsage TransientObjectException: persistent instance references "
+        "an unsaved transient instance of 'org.springframework.samples.petclinic.model.PetType'",
+    )
+
+    assert configure_boot3_test_compatibility(tmp_path, failure) == ()
+    assert source.read_text() == original
+
+
+def test_readonly_validation_repair_ignores_passing_controller_summaries(tmp_path: Path) -> None:
+    (tmp_path / "pom.xml").write_text(_legacy_openapi_validation_pom())
+    spec = tmp_path / "src/main/resources/api-docs.yml"
+    spec.parent.mkdir(parents=True)
+    original = """openapi: 3.0.0
+components:
+  schemas:
+    Unrelated:
+      properties:
+        id:
+          type: integer
+          readOnly: true
+      required:
+        - id
+"""
+    spec.write_text(original)
+    failure = VerificationResult(
+        command=["mvn", "test"],
+        exit_code=1,
+        duration_seconds=0,
+        stdout="PetTypeRestControllerTests.testCreatePetTypeError "
+        "Status expected:<400> but was:<201>\n"
+        "UnrelatedRestControllerTests: Tests run: 2, Failures: 0",
+    )
+    assert configure_boot3_test_compatibility(tmp_path, failure) == ()
+    assert spec.read_text() == original
