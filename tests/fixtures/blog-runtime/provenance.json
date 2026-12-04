@@ -1,0 +1,226 @@
+{
+  "schema_version": 1,
+  "captured_on": "2026-12-04",
+  "capabilities": [
+    "h2-schema"
+  ],
+  "upstream_url": "https://github.com/skarware/spring-boot-blog-app",
+  "upstream_revision": "28b0f6b477a37fa329e18c3591e62f0deb9ac4f0",
+  "upstream_file_sha256": {
+    "src/main/resources/sql/schema.sql": "cfc4fc7ba33d12f7f4b954eb93d8cce7c72f3641e92026a29c2fc1843973f80f",
+    "src/main/resources/sql/data.sql": "62642cab7885cdbc57871a494d765c1156c4e2f964bde9bf4ebdbf4807671ece",
+    "src/main/resources/application.properties": "b0ebf8de939229ea081aee1e582683697ef53bbf44397ae0d0b8bf9a4d8875e7",
+    "src/main/java/org/martynas/blogapp/model/BlogUser.java": "f5494447bccac235f82c788b91fea71e8317ed6d93bcf5af40d49ad32c8f29d3",
+    "src/main/java/org/martynas/blogapp/model/Post.java": "4a6c12393542673ea1570ecef0b41e040fd8735f3c3e20513f1c17a179252c40",
+    "src/main/java/org/martynas/blogapp/model/Comment.java": "3071e62ae2d1244bb9a97cb114bfb04b37fd6769aaa0570300185f9c79cc6612"
+  },
+  "fixture": "BlogSchemaSeedPreservationTest.java",
+  "fixture_sha256": "600566a6fd0611967f99ab2fbc8a3c4d0622383517a29a32cec95e6b7ea91223",
+  "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+  "expected_testcases": [
+    "originalSchemaConstraintsSurvive",
+    "originalSeedIdentitiesRolesAndRelationshipsSurvive",
+    "generatedIdsPersistNewUserPostAndCommentWithoutCollidingWithSeeds"
+  ],
+  "maven_arguments": [
+    "--offline",
+    "--batch-mode",
+    "test",
+    "-Dtest=org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+    "-DskipTests=false",
+    "-Dmaven.test.skip=false",
+    "-DfailIfNoTests=true",
+    "-Dh2.bindAddress=127.0.0.1"
+  ],
+  "negative_controls": {
+    "negative-row": "Delete only insert COMMENTS row ID 6 from upstream src/main/resources/sql/data.sql.",
+    "negative-script": "Add Maven flag -Dspring.datasource.initialization-mode=never to upstream run.",
+    "historical-java21": "Unmodified historical Refinery output; diagnostic negative candidate, never new-source migration evidence."
+  },
+  "results": {
+    "baseline": {
+      "source_revision": "28b0f6b477a37fa329e18c3591e62f0deb9ac4f0",
+      "java": "Zulu 1.8.0_504",
+      "counts": {
+        "tests": 3,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "testcases": [
+        {
+          "name": "originalSchemaConstraintsSurvive",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "name": "originalSeedIdentitiesRolesAndRelationshipsSurvive",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "name": "generatedIdsPersistNewUserPostAndCommentWithoutCollidingWithSeeds",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "passed",
+          "message": null
+        }
+      ],
+      "log_path": "/tmp/refinery-blog-oracle-20261204/baseline-loopback.log",
+      "log_sha256": "1e3989f7ce9b5c4cd3a5295590be65412b45619542996a7684b00bb87752cde8",
+      "surefire_xml_sha256": "16b4b7eb8e8750cf32bedf4ea50a0617cacfdce59de4199be16490b0061a2ec6"
+    },
+    "negative-row": {
+      "source_revision": "28b0f6b477a37fa329e18c3591e62f0deb9ac4f0",
+      "java": "Zulu 1.8.0_504",
+      "counts": {
+        "tests": 3,
+        "failures": 2,
+        "errors": 0,
+        "skipped": 0
+      },
+      "testcases": [
+        {
+          "name": "originalSchemaConstraintsSurvive",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "name": "originalSeedIdentitiesRolesAndRelationshipsSurvive",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "failure",
+          "message": "expected: <[1:1:0:comentras a, 2:1:2:comentras a, 3:1:0:comentras a, 4:2:0:comentras a, 5:2:1:comentras a, 6:1:0:comentras a]> but was: <[1:1:0:comentras a, 2:1:2:comentras a, 3:1:0:comentras a, 4:2:0:comentras a, 5:2:1:comentras a]>"
+        },
+        {
+          "name": "generatedIdsPersistNewUserPostAndCommentWithoutCollidingWithSeeds",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "failure",
+          "message": "expected: <7> but was: <6>"
+        }
+      ],
+      "log_path": "/tmp/refinery-blog-oracle-20261204/negative-row.log",
+      "log_sha256": "0906a69c023ad4298db1a17f58180b5da3ebe389f3209df34a2f73dd19ac03ce",
+      "surefire_xml_sha256": "ead66d6b8a8ca3792bfcf04d94e79c7a0cd4edafbfcf6095ff9083f312360db2"
+    },
+    "negative-script": {
+      "source_revision": "28b0f6b477a37fa329e18c3591e62f0deb9ac4f0",
+      "java": "Zulu 1.8.0_504",
+      "counts": {
+        "tests": 3,
+        "failures": 3,
+        "errors": 0,
+        "skipped": 0
+      },
+      "testcases": [
+        {
+          "name": "originalSchemaConstraintsSurvive",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "failure",
+          "message": "USERS_AUTHORITIES primary key ==> expected: <[AUTHORITY_ID, USER_ID]> but was: <[]>"
+        },
+        {
+          "name": "originalSeedIdentitiesRolesAndRelationshipsSurvive",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "failure",
+          "message": "expected: <[0:anonymous:true, 1:admin:true, 2:user:true]> but was: <[]>"
+        },
+        {
+          "name": "generatedIdsPersistNewUserPostAndCommentWithoutCollidingWithSeeds",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "failure",
+          "message": "expected: <4> but was: <1>"
+        }
+      ],
+      "log_path": "/tmp/refinery-blog-oracle-20261204/negative-script.log",
+      "log_sha256": "fffed90e18ed15c0425cbd13df2d2764f8145984ce6c38e0b0c5678037623198",
+      "surefire_xml_sha256": "3c0e187eb70b1063f2eb626c3f57a4281091814a22ef67a63ed830fa991d6da7"
+    },
+    "historical-java21": {
+      "source_revision": "fcde35aee6a3b0630efc6fc2a22ab9ba50a9a5d0",
+      "java": "Temurin 21+35-LTS",
+      "counts": {
+        "tests": 3,
+        "failures": 3,
+        "errors": 0,
+        "skipped": 0
+      },
+      "testcases": [
+        {
+          "name": "originalSchemaConstraintsSurvive",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "failure",
+          "message": "USERS_AUTHORITIES primary key ==> expected: <[AUTHORITY_ID, USER_ID]> but was: <[]>"
+        },
+        {
+          "name": "originalSeedIdentitiesRolesAndRelationshipsSurvive",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "failure",
+          "message": "expected: <[0:anonymous:true, 1:admin:true, 2:user:true]> but was: <[]>"
+        },
+        {
+          "name": "generatedIdsPersistNewUserPostAndCommentWithoutCollidingWithSeeds",
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "status": "failure",
+          "message": "expected: <4> but was: <1>"
+        }
+      ],
+      "log_path": "/tmp/refinery-blog-oracle-20261204/historical-java21.log",
+      "log_sha256": "b08e7187920f6f152ab50ac9cdc51d7417275b989e03b5e06a127fe0f13d36ea",
+      "surefire_xml_sha256": "65160f207445800bc606b5044cc4e46197e06c7b6a08c189a251be55345b23bb"
+    },
+    "baseline-combined": {
+      "source_revision": "28b0f6b477a37fa329e18c3591e62f0deb9ac4f0",
+      "java": "Zulu 1.8.0_504",
+      "counts": {
+        "tests": 4,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "testcases": [
+        {
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "name": "originalSchemaConstraintsSurvive",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "name": "originalSeedIdentitiesRolesAndRelationshipsSurvive",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "class": "org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+          "name": "generatedIdsPersistNewUserPostAndCommentWithoutCollidingWithSeeds",
+          "status": "passed",
+          "message": null
+        },
+        {
+          "class": "org.martynas.blogapp.SpringMvcBlogAppApplicationTests",
+          "name": "contextLoads",
+          "status": "passed",
+          "message": null
+        }
+      ],
+      "log_path": "/tmp/refinery-blog-oracle-20261204/baseline-combined.log",
+      "log_sha256": "be4821527f48149c9c598b6edf2039e8d9b006a9aa74a40e8d2979ee6bf54e28",
+      "surefire_xml_sha256": {
+        "BlogSchemaSeedPreservationTest": "dd143a11b03ded877e50261921b827b81957dd49f3cbc174f3f4139f8bc5b917",
+        "SpringMvcBlogAppApplicationTests": "4e4fb4b66d810e449812d23b4614c0b5fa99e5991ab35b97876b14fcb8d51e4e"
+      }
+    }
+  },
+  "combined_maven_arguments": [
+    "--offline",
+    "--batch-mode",
+    "test",
+    "-Dtest=org.martynas.blogapp.SpringMvcBlogAppApplicationTests,org.martynas.blogapp.BlogSchemaSeedPreservationTest",
+    "-DskipTests=false",
+    "-Dmaven.test.skip=false",
+    "-DfailIfNoTests=true",
+    "-Dh2.bindAddress=127.0.0.1"
+  ]
+}
