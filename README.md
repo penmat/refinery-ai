@@ -468,7 +468,17 @@ default profile (`spring-boot-3.2-java-17`) is unchanged. Mode execution current
 supports Maven projects; the existing full-mode analyzer requirements still apply.
 
 The corpus `summary.json` records `mode`, `target_java`, and each project's status,
-revisions and log path. Mode runs have `profile: null`, empty `profiles` and
+revisions and log path. For mode runs, `modernization_result` retains the complete
+child result: actual status, message, plan ID, cycles, objectives, follow-up plans,
+findings and limitations. The child writes this JSON separately to `results/<id>.json`
+(`refinery run --result-json PATH`), so progress logs cannot interfere with reporting.
+The terminal reports separate `completed`, `needs_review`, `failed` and `timed-out`
+counts and each project's result message or process error. Review outcomes still
+produce an overall nonzero exit and remain eligible for `--rerun-failed-from`.
+Missing, malformed or exit-code-inconsistent results are failures; timeouts and
+process crashes take precedence over a result artifact. Prior artifacts are cleared
+before launching a child, and existing profile summaries remain supported.
+Mode runs have `profile: null`, empty `profiles` and
 `profile_stages`, and unset profile-specific cycle/completion values. Detailed
 modernization plans and progress are retained in each clone's `.refinery` directory.
 

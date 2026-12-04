@@ -516,6 +516,9 @@ def test_run_corpus_dispatches_modernization_and_records_target(
         commands.append(command)
         if "run" in command:
             assert timeout == 300
+            Path(command[command.index("--result-json") + 1]).write_text(
+                json.dumps(_modernization_result("completed"))
+            )
         return 0, None
 
     monkeypatch.setattr(CorpusRunner, "_execute", staticmethod(execute))
@@ -665,3 +668,140 @@ def test_corpus_runner_rejects_invalid_target_options(
     corpus = load_corpus(_corpus(tmp_path / "corpus.yaml"))
     with pytest.raises(ValueError):
         CorpusRunner(corpus, tmp_path / "output", **options)
+
+
+def _modernization_result(status="needs_review"):
+    return {
+        "plan_id": "a" * 32,
+        "status": status,
+        "cycles": 2,
+        "message": "Full-mode obligations remain unresolved",
+        "limitations": ["Sonar findings detail is incomplete"],
+        "objectives": [{"id": "security", "status": "pending"}],
+        "followup_plans": ["b" * 32],
+        "findings": [{"rule": "java:S1452", "status": "needs_review", "reason": "Human review"}],
+    }
+
+
+@pytest.mark.parametrize("jobs", [1, 2])
+@pytest.mark.parametrize(
+    ("status", "exit_code"), [("needs_review", 1), ("completed", 0), ("failed", 1)]
+)
+def test_corpus_retains_typed_modernization_outcome(tmp_path, monkeypatch, jobs, status, exit_code):
+    corpus = load_corpus(_corpus(tmp_path / "corpus.yaml"))
+    payload = _modernization_result(status)
+    messages = []
+
+    def execute(command, log, *, timeout):
+        if "run" in command:
+            if "--result-json" in command:
+                Path(command[command.index("--result-json") + 1]).write_text(json.dumps(payload))
+            log.write("Human progress and unrelated {JSON} must not be parsed\n")
+            return exit_code, None
+        return 0, None
+
+    monkeypatch.setattr(CorpusRunner, "_execute", staticmethod(execute))
+    monkeypatch.setattr(CorpusRunner, "_revision", staticmethod(lambda _: "abc123"))
+    result = CorpusRunner(
+        corpus, tmp_path / "out", mode="full", target_java=21, jobs=jobs, progress=messages.append
+    ).run([corpus.projects[1]])
+    project = result.projects[0]
+    assert project.status == status
+    assert project.modernization_result.model_dump() == payload
+    summary = json.loads((tmp_path / "out" / "summary.json").read_text())
+    assert summary["projects"][0]["modernization_result"] == payload
+    assert any(payload["message"] in message for message in messages)
+    assert load_failed_project_ids(tmp_path / "out") == (
+        frozenset() if status == "completed" else frozenset({"second"})
+    )
+
+
+@pytest.mark.parametrize(
+    ("payload", "exit_code", "process_error", "status"),
+    [
+        (None, 0, None, "failed"),
+        ("{invalid", 0, None, "failed"),
+        ('{"status":"completed"}', 0, None, "failed"),
+        (json.dumps(_modernization_result("unknown")), 0, None, "failed"),
+        (json.dumps(_modernization_result("completed")), 1, None, "failed"),
+        (json.dumps(_modernization_result()), 0, None, "failed"),
+        (json.dumps(_modernization_result()), -9, None, "failed"),
+        (json.dumps(_modernization_result()), 1, "process error", "failed"),
+        (json.dumps(_modernization_result()), None, "command timed out", "timed-out"),
+    ],
+)
+def test_corpus_rejects_missing_invalid_or_conflicting_results(
+    tmp_path, monkeypatch, payload, exit_code, process_error, status
+):
+    corpus = load_corpus(_corpus(tmp_path / "corpus.yaml"))
+
+    def execute(command, log, *, timeout):
+        if "run" in command:
+            if payload is not None and "--result-json" in command:
+                Path(command[command.index("--result-json") + 1]).write_text(payload)
+            return exit_code, process_error
+        return 0, None
+
+    monkeypatch.setattr(CorpusRunner, "_execute", staticmethod(execute))
+    monkeypatch.setattr(CorpusRunner, "_revision", staticmethod(lambda _: "abc123"))
+    project = (
+        CorpusRunner(corpus, tmp_path / "out", target_java=21).run([corpus.projects[1]]).projects[0]
+    )
+    assert project.status == status
+    assert project.modernization_result is None
+    assert project.error
+    if process_error:
+        assert project.error == process_error
+
+
+def test_corpus_removes_stale_result_before_child_starts(tmp_path, monkeypatch):
+    corpus = load_corpus(_corpus(tmp_path / "corpus.yaml"))
+    result_file = tmp_path / "out" / "results" / "second.json"
+    result_file.parent.mkdir(parents=True)
+    result_file.write_text(json.dumps(_modernization_result()))
+
+    def execute(command, log, *, timeout):
+        if "run" in command:
+            assert not result_file.exists()
+            return 1, None
+        return 0, None
+
+    monkeypatch.setattr(CorpusRunner, "_execute", staticmethod(execute))
+    monkeypatch.setattr(CorpusRunner, "_revision", staticmethod(lambda _: "abc123"))
+    project = (
+        CorpusRunner(corpus, tmp_path / "out", target_java=21).run([corpus.projects[1]]).projects[0]
+    )
+    assert project.status == "failed"
+    assert project.modernization_result is None
+
+
+def test_corpus_cli_reports_review_separately_from_failure(tmp_path, monkeypatch):
+    corpus_path = _corpus(tmp_path / "corpus.yaml")
+
+    def execute(command, log, *, timeout):
+        if "run" in command:
+            if "--result-json" in command:
+                Path(command[command.index("--result-json") + 1]).write_text(
+                    json.dumps(_modernization_result())
+                )
+            return 1, None
+        return 0, None
+
+    monkeypatch.setattr(CorpusRunner, "_execute", staticmethod(execute))
+    monkeypatch.setattr(CorpusRunner, "_revision", staticmethod(lambda _: "abc123"))
+    result = CliRunner().invoke(
+        app,
+        [
+            "run-corpus",
+            str(corpus_path),
+            "--target-java",
+            "21",
+            "--output-directory",
+            str(tmp_path / "out"),
+        ],
+    )
+    assert result.exit_code == 1
+    assert "needs_review: 1" in result.output
+    assert "failed: 0" in result.output
+    assert "timed-out: 0" in result.output
+    assert "Full-mode obligations remain unresolved" in result.output

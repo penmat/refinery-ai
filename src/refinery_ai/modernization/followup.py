@@ -65,7 +65,12 @@ def select_repairs(plan: ModernizationIntentPlan) -> ModernizationIntentPlan:
     ]
     by_id = {o.id: o for o in candidate.objectives}
     selected_ids = {o.id for o in selected}
+    prerequisites = {parent for o in selected for parent in o.depends_on}
     for objective in selected:
+        # Source repairs are opportunistic, unless another selected repair needs them.
+        # Normalize only this copy; persisted destinations and receipts remain immutable.
+        if objective.category == "source" and objective.id not in prerequisites:
+            objective.required = False
         if any(
             parent not in selected_ids and by_id[parent].category != "compatibility"
             for parent in objective.depends_on

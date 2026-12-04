@@ -59,6 +59,7 @@ def check_objectives(
 
     availability = {a.analyzer: a.status for a in evidence.analysis}
     result = []
+    target_only = set()
     for objective in intent.objectives:
         status: Literal["pending", "satisfied", "blocked", "advisory", "deferred"] = "pending"
         reason = "Completion predicate is not satisfied"
@@ -151,8 +152,27 @@ def check_objectives(
                 findings = set(evidence.findings.get(predicate.analyzer or "", []))
                 if cleanup_findings is not None:
                     findings |= {str(f["rule"]) for f in cleanup_findings.values()}
+                scoped = (
+                    check_advisory(objective, evidence)
+                    if objective.category == "security"
+                    and predicate.analyzer == "dependencies"
+                    and objective.affected_coordinates
+                    else None
+                )
+                if scoped is not None and scoped.reason.startswith("Unverified:"):
+                    result.append(
+                        ObjectiveProgress(
+                            objective_id=objective.id, status="blocked", reason=scoped.reason
+                        )
+                    )
+                    continue
+                absent = (
+                    scoped.status == "satisfied"
+                    if scoped is not None
+                    else not findings.intersection(predicate.finding_ids)
+                )
                 if (
-                    not findings.intersection(predicate.finding_ids)
+                    absent
                     and target_ok
                     and (
                         objective.category != "source"
@@ -160,6 +180,17 @@ def check_objectives(
                     )
                 ):
                     status, reason = "satisfied", "Target reached and targeted findings absent"
+                elif (
+                    target_ok
+                    and target is not None
+                    and not objective.required
+                    and objective.category == "security"
+                    and not objective.transformations
+                    and objective.depends_on
+                    and _complete_dependencies(evidence)
+                    and scoped is not None
+                ):
+                    target_only.add(objective.id)
         elif (
             predicate.kind == "receipt"
             and expected
@@ -187,6 +218,28 @@ def check_objectives(
         ):
             status, reason = "satisfied", "Verified transformation receipts prove predicate"
         result.append(ObjectiveProgress(objective_id=objective.id, status=status, reason=reason))
+    # A prerequisite-only repair has no recipe of its own to record as stalled.
+    # Once its exact target and prerequisites are verified, retain the finding but
+    # release optional leaves so full mode can plan a finite fresh repair.
+    statuses = {p.objective_id: p.status for p in result}
+    ancestors = prerequisites(intent)
+    for item in result:
+        if item.objective_id not in target_only:
+            continue
+        if any(statuses.get(parent) != "satisfied" for parent in ancestors[item.objective_id]):
+            continue
+        if any(
+            item.objective_id in ancestors[o.id]
+            and o.disposition == "executable"
+            and statuses.get(o.id) != "satisfied"
+            for o in intent.objectives
+        ):
+            continue
+        item.status = "deferred"
+        item.reason = (
+            "The target and prerequisites are verified, but affected package findings remain. "
+            "No independent transformation was planned; deferred for follow-up repair or review."
+        )
     return result
 
 
@@ -256,7 +309,11 @@ def _verified_dependency_absence(
 
 def _package(purl: str) -> str:
     # The dependency inspector emits versioned Maven purls, with escaped coordinates.
-    return unquote(purl.rsplit("@", 1)[0])
+    package = unquote(purl.rsplit("@", 1)[0])
+    # Maven relocates this artifact without necessarily changing its vulnerable version.
+    if package == "pkg:maven/mysql/mysql-connector-java":
+        return "pkg:maven/com.mysql/mysql-connector-j"
+    return package
 
 
 def check_advisory(
@@ -287,6 +344,7 @@ def check_advisory(
         | {"pkg:maven/" + coordinate.replace(":", "/", 1) for coordinate in evidence.owners}
         | {f"pkg:maven/{d['group']}/{d['artifact']}" for d in evidence.inventory}
     )
+    declared = {_package(p) for p in declared}
     if packages.intersection(declared) - scanned:
         progress.reason = (
             "Unverified: affected dependencies remain declared or resolved but are not "

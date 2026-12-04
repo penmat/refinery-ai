@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, HttpUrl
 
 from refinery_ai.models import CodingAgentPermissions, RepairBackend
 from refinery_ai.modernization.models import ModernizationMode
+from refinery_ai.modernization.runner import ModernizationRunResult
 
 
 class CorpusProject(BaseModel):
@@ -72,6 +73,7 @@ class CorpusProjectResult(BaseModel):
     profile_cycles: int | None = None
     profile_completed: bool | None = None
     profile_stages: list[CorpusProfileStageResult] = Field(default_factory=list)
+    modernization_result: ModernizationRunResult | None = None
 
 
 class CorpusRunResult(BaseModel):
@@ -248,7 +250,7 @@ class CorpusRunner:
             self._save(result)
             self.progress(
                 f"[{index}/{len(projects)}] {project.id}: {project_result.status} "
-                f"({project_result.elapsed_seconds:.1f}s)"
+                f"({project_result.elapsed_seconds:.1f}s){self._outcome_reason(project_result)}"
             )
 
     def _run_parallel(self, projects: list[CorpusProject], result: CorpusRunResult) -> None:
@@ -270,6 +272,7 @@ class CorpusRunner:
                     self.progress(
                         f"[{index + 1}/{len(projects)}] {project.id}: "
                         f"{project_result.status} ({project_result.elapsed_seconds:.1f}s)"
+                        f"{self._outcome_reason(project_result)}"
                     )
                     if next_index < len(projects):
                         next_index = self._submit_project(executor, futures, projects, next_index)
@@ -310,6 +313,8 @@ class CorpusRunner:
         profile_completed: bool | None = None
         profile_stages: list[CorpusProfileStageResult] = []
         clone_completed = False
+        modernization_result: ModernizationRunResult | None = None
+        result_path = self.output_directory / "results" / f"{project.id}.json"
 
         with log_path.open("w") as log:
             self._log(log, f"Project: {project.id}\nRepository: {project.repo_url}\n")
@@ -377,6 +382,10 @@ class CorpusRunner:
                     ):
                         if value is not None:
                             command.extend([flag, value])
+                    if profile is None:
+                        result_path.parent.mkdir(parents=True, exist_ok=True)
+                        result_path.unlink(missing_ok=True)
+                        command.extend(["--result-json", str(result_path)])
                     exit_code, error = self._execute(command, log, timeout=self.timeout_seconds)
                     result_revision = self._revision(repository)
                     if profile is not None:
@@ -388,6 +397,14 @@ class CorpusRunner:
                         if exit_code is None
                         else "failed"
                     )
+                    if profile is None:
+                        modernization_result, error = self._modernization_result(
+                            result_path, exit_code, error
+                        )
+                        if modernization_result is not None:
+                            status = modernization_result.status
+                        elif exit_code is not None:
+                            status = "failed"
                     if profile is not None:
                         profile_stages.append(
                             CorpusProfileStageResult(
@@ -430,7 +447,38 @@ class CorpusRunner:
             profile_cycles=profile_cycles,
             profile_completed=profile_completed,
             profile_stages=profile_stages,
+            modernization_result=modernization_result,
         )
+
+    @staticmethod
+    def _outcome_reason(project: CorpusProjectResult) -> str:
+        message = (
+            project.modernization_result.message
+            if project.modernization_result is not None
+            else project.error
+        )
+        return f": {message}" if message else ""
+
+    @staticmethod
+    def _modernization_result(
+        path: Path, exit_code: int | None, error: str | None
+    ) -> tuple[ModernizationRunResult | None, str | None]:
+        # A result can explain normal CLI termination, never a timeout or crash.
+        if error is not None:
+            return None, error
+        if exit_code not in (0, 1):
+            return None, f"Modernization process exited with code {exit_code}"
+        try:
+            result = ModernizationRunResult.model_validate_json(path.read_text())
+        except (OSError, ValueError) as exc:
+            return None, f"Missing or invalid modernization result: {exc}"
+        expected_exit = {"completed": 0, "needs_review": 1, "failed": 1}.get(result.status)
+        if expected_exit is None or exit_code != expected_exit:
+            return None, (
+                f"Modernization result status {result.status!r} "
+                f"conflicts with exit code {exit_code}"
+            )
+        return result, None
 
     def _execute(
         self, command: list[str], log: TextIO, *, timeout: int

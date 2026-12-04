@@ -238,7 +238,7 @@ def test_new_finding_from_final_scan_gets_followup(tmp_path, monkeypatch):
         return repair_plan(tmp_path).model_copy(update={"plan_id": plan_id})
 
     def migrate(child):
-        current.vulnerabilities = {}
+        current.vulnerabilities = {"pkg:maven/g/a@2.0": []}
         current.findings["dependencies"] = []
         current.inventory[0]["version"] = "2.0"
         return MigrationRun(run_id="a" * 32, plan_id=child, status=RunStatus.COMPLETED)

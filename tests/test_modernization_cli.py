@@ -1,3 +1,4 @@
+import pytest
 from typer.testing import CliRunner
 
 import refinery_ai.cli as cli
@@ -155,3 +156,39 @@ def test_cli_analysis_progress_is_visible_before_initial_planning(tmp_path, monk
         e.phase == "plan" and e.lifecycle == "completed"
         for e in catalog.snapshot(run.run_id).events
     )
+
+
+@pytest.mark.parametrize(("status", "exit_code"), [("completed", 0), ("needs_review", 1)])
+def test_run_writes_dedicated_result_artifact(tmp_path, monkeypatch, status, exit_code):
+    from refinery_ai.modernization.runner import ModernizationRunResult
+
+    outcome = ModernizationRunResult(
+        plan_id="a" * 32,
+        status=status,
+        cycles=2,
+        message="Review remaining obligations",
+        limitations=["Sonar unavailable"],
+        objectives=[{"id": "security", "status": "pending"}],
+        findings=[{"status": "needs_review", "reason": "Review finding"}],
+        followup_plans=["b" * 32],
+    )
+    monkeypatch.setattr(
+        "refinery_ai.modernization.runner.ModernizationRunner.run_new",
+        lambda self, **kwargs: outcome,
+    )
+    result_file = tmp_path / "artifacts" / "result.json"
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "run",
+            "--repository",
+            str(tmp_path),
+            "--target-java",
+            "21",
+            "--apply",
+            "--result-json",
+            str(result_file),
+        ],
+    )
+    assert result.exit_code == exit_code, result.output
+    assert ModernizationRunResult.model_validate_json(result_file.read_text()) == outcome

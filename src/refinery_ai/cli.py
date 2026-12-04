@@ -366,6 +366,13 @@ def run_corpus(
     completed = sum(project.status == "completed" for project in result.projects)
     summary_path = Path(destination).resolve() / "summary.json"
     typer.echo(f"Completed {completed}/{len(result.projects)}. Summary: {summary_path}")
+    review = sum(project.status == "needs_review" for project in result.projects)
+    timed_out = sum(project.status == "timed-out" for project in result.projects)
+    failed = len(result.projects) - completed - review - timed_out
+    typer.echo(
+        f"Outcomes: completed: {completed}, needs_review: {review}, "
+        f"failed: {failed}, timed-out: {timed_out}"
+    )
     if completed != len(result.projects):
         raise typer.Exit(code=1)
 
@@ -982,6 +989,10 @@ def run(
     target_java: Annotated[int | None, typer.Option("--target-java")] = None,
     mode: Annotated[str | None, typer.Option("--mode")] = None,
     modernization_plan: Annotated[str | None, typer.Option("--modernization-plan")] = None,
+    result_json: Annotated[
+        Path | None,
+        typer.Option("--result-json", help="Write the full modernization result to a JSON file"),
+    ] = None,
     apply: Annotated[bool, typer.Option(help="Run approved commands and dry runs")] = False,
     profile_name: Annotated[
         str | None,
@@ -1094,6 +1105,12 @@ def run(
         except (ValueError, FileNotFoundError) as error:
             raise typer.BadParameter(str(error)) from error
         typer.echo(mode_result.model_dump_json(indent=2))
+        if result_json is not None:
+            result_path = result_json.expanduser().resolve()
+            result_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = result_path.with_suffix(result_path.suffix + ".tmp")
+            temporary.write_text(mode_result.model_dump_json(indent=2) + "\n")
+            temporary.replace(result_path)
         if mode_result.status != "completed":
             raise typer.Exit(code=1)
         return

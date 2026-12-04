@@ -506,8 +506,18 @@ def _resolve_intent_once(
             )
             relocation = bool(
                 dependency
-                and (dependency["group"], dependency["artifact"])
-                == ("mysql", "mysql-connector-java")
+                and (
+                    (dependency["group"], dependency["artifact"])
+                    == ("mysql", "mysql-connector-java")
+                    or (
+                        (dependency["group"], dependency["artifact"])
+                        == ("com.mysql", "mysql-connector-j")
+                        and (
+                            "mysql:mysql-connector-java" in evidence.owners
+                            or ("mysql", "mysql-connector-java") in declared
+                        )
+                    )
+                )
             )
             if (
                 dependency
@@ -697,8 +707,27 @@ def _resolve_intent_once(
                 key = (dependency["group"], dependency["artifact"])
                 declaration = declared.get(key)
                 candidate_version = selected_managed.get(key)
+                owner_keys = [key]
+                if key == ("com.mysql", "mysql-connector-j"):
+                    # Maven resolves the relocated package even while the POM still
+                    # declares and pins the legacy coordinate.
+                    owner_keys.append(("mysql", "mysql-connector-java"))
+                    declaration = declaration or declared.get(owner_keys[-1])
+                # Equal versions do not prove that Boot owns a project override.
+                shadowed = any(
+                    owner.get("kind") in {"managed", "ambiguous"}
+                    or owner.get("version") is not None
+                    or owner.get("property") is not None
+                    or bool(owner.get("managed_override"))
+                    for owner in (evidence.owners.get(":".join(k), {}) for k in owner_keys)
+                ) or any(
+                    value.get("kind") == "bom"
+                    and coordinate != "org.springframework.boot:spring-boot-dependencies"
+                    for coordinate, value in evidence.owners.items()
+                )
                 if (
                     candidate_version
+                    and not shadowed
                     and current_managed.get(key) == dependency["version"]
                     and (declaration is None or declaration.version is None)
                 ):
