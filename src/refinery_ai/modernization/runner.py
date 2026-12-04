@@ -428,7 +428,9 @@ class ModernizationRunner:
             or batch.snapshot.repository.resolve() != self.repository
         ):
             raise ValueError("Pending child belongs to another destination")
-        validate_batch(RecipePlan(recommendations=batch.steps), intent)
+        validate_batch(
+            RecipePlan(recommendations=batch.steps), intent, self.settings.state_directory
+        )
 
     def receipts(self, progress: ModernizationProgress) -> list[StepReceipt]:
         result: list[StepReceipt] = []

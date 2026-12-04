@@ -122,6 +122,9 @@ including Newbee's ignored argument types and optional token header. Unknown
 configuration or annotation members remain explicit blockers. Existing saved
 documentation plans retain their original conversion rules; generate a fresh
 plan to use the expanded conversion.
+New destination plans refresh exact documentation snapshots after verified Java
+prerequisites, preserving the original intent and annotation metadata. Unverified
+source changes still reject; historical plans keep exact snapshot matching.
 
 Fresh Boot 3 plans also pin required companion dependencies for the supported
 Thymeleaf, MyBatis and legacy JJWT shapes. Recognized legacy Google SSO and

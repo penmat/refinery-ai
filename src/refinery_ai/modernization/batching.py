@@ -44,11 +44,22 @@ def plan_batch(
         ):
             continue
         for transformation in objective.transformations:
+            from refinery_ai.modernization.documentation_revalidation import (
+                revalidate_documentation,
+            )
+
             step = RecipeRecommendation(
                 recipe=transformation.recipe,
                 recipe_artifact=transformation.artifact,
                 recipe_lock=transformation.recipe_lock,
-                documentation=transformation.documentation,
+                documentation=revalidate_documentation(
+                    intent,
+                    objective.id,
+                    transformation.documentation,
+                    evidence.revision,
+                    receipts or [],
+                    settings.state_directory,
+                ),
                 options=transformation.options,
                 objective_id=objective.id,
                 reason=objective.rationale,
@@ -64,7 +75,7 @@ def plan_batch(
                     break
                 steps.append(step)
     batch = RecipePlan(recommendations=steps)
-    validate_batch(batch, intent)
+    validate_batch(batch, intent, settings.state_directory)
     report = RunReport(
         run_id=uuid4().hex,
         status=RunStatus.PLANNED,

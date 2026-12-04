@@ -178,7 +178,9 @@ def run_modernization_graph(
         if progress.pending_child is not None:
             # The child owns recovery, verified receipts and publication reconciliation.
             return {"child": progress.pending_child, "route": "migrate", "evidence": evidence}
-        progress.objectives = check_objectives(intent, evidence, runner.receipts(progress))
+        progress.objectives = check_objectives(
+            intent, evidence, runner.receipts(progress), runner.settings.state_directory
+        )
         apply_stalled_objectives(intent, progress, progress.objectives)
         store.save(progress)
         if all(p.status in {"satisfied", "advisory", "deferred"} for p in progress.objectives):
@@ -196,7 +198,9 @@ def run_modernization_graph(
             record_coverage(final)
             if (final.revision, final.build_fingerprint, final.source_fingerprint) != observed:
                 raise ValueError("Inputs changed during final verification; regenerate plan")
-            progress.objectives = check_objectives(intent, final, runner.receipts(progress))
+            progress.objectives = check_objectives(
+                intent, final, runner.receipts(progress), runner.settings.state_directory
+            )
             apply_stalled_objectives(intent, progress, progress.objectives)
             store.save(progress)
             if not all(

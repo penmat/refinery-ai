@@ -130,7 +130,10 @@ def plan_documentation_upgrade(
         stack="springfox" if uses_fox else "springdoc1",
         target_boot=target_boot,
         springdoc_version=chosen.version,
-        provenance=chosen.model_dump(mode="json"),
+        provenance={
+            **chosen.model_dump(mode="json"),
+            "source_revalidation": "verified-prerequisites-v1",
+        },
         sources=edits,
     )
     from refinery_ai.documentation_support import prepare_documentation_edits

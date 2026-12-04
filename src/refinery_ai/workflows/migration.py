@@ -354,7 +354,9 @@ def migration_invocation(
             destination = SupplementStore(
                 runner.store.repository, runner.store.state_directory
             ).resolve(destination, progress.supplement_ids, plan.modernization_plan_digest)
-        validate_batch(RecipePlan(recommendations=plan.steps), destination)
+        validate_batch(
+            RecipePlan(recommendations=plan.steps), destination, runner.store.state_directory
+        )
     if request.expected_profile is not None and plan.profile != request.expected_profile:
         raise ValueError(
             f"Migration plan uses {plan.profile or 'no profile'}; "

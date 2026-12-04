@@ -1,6 +1,7 @@
 """Mutable objective progress, never part of the saved destination digest."""
 
 import json
+from pathlib import Path
 from typing import Literal
 from urllib.parse import unquote
 
@@ -52,7 +53,10 @@ class ModernizationProgress(Contract):
 
 
 def check_objectives(
-    intent: ModernizationIntentPlan, evidence: ProjectEvidence, receipts: list[StepReceipt]
+    intent: ModernizationIntentPlan,
+    evidence: ProjectEvidence,
+    receipts: list[StepReceipt],
+    state_directory: Path = Path(".refinery"),
 ) -> list[ObjectiveProgress]:
     """Recheck versions/findings; only verified, parent-bound receipts prove source work."""
     from refinery_ai.modernization.resolver import java_major
@@ -105,13 +109,27 @@ def check_objectives(
             for r in receipts
             if r.recipe.objective_id == objective.id and r.verification.green and r.execution.green
         ]
+
+        def documentation_identity(
+            receipt: StepReceipt, objective: ModernizationObjective = objective
+        ) -> str:
+            from refinery_ai.modernization.documentation_revalidation import documentation_matches
+
+            actual = getattr(receipt.recipe, "documentation", None)
+            for transformation in objective.transformations:
+                if documentation_matches(
+                    intent, objective.id, transformation.documentation, actual, state_directory
+                ):
+                    return json.dumps(transformation.documentation, sort_keys=True)
+            return json.dumps(actual, sort_keys=True)
+
         identities = {
             (
                 r.recipe.recipe,
                 r.recipe.recipe_artifact,
                 tuple(sorted(r.recipe.options.items())),
                 json.dumps(r.recipe.recipe_lock, sort_keys=True),
-                json.dumps(getattr(r.recipe, "documentation", None), sort_keys=True),
+                documentation_identity(r),
             )
             for r in verified
         }

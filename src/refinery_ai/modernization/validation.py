@@ -2,6 +2,7 @@
 
 import json
 import re
+from pathlib import Path
 
 from refinery_ai.models import RecipePlan
 from refinery_ai.modernization.models import (
@@ -191,7 +192,11 @@ def validate_intent(plan: ModernizationIntentPlan, catalog: RecipeCatalogSession
                     raise ValueError("Dependency options differ from saved target")
 
 
-def validate_batch(batch: RecipePlan, intent: ModernizationIntentPlan) -> None:
+def validate_batch(
+    batch: RecipePlan, intent: ModernizationIntentPlan, state_directory: Path = Path(".refinery")
+) -> None:
+    from refinery_ai.modernization.documentation_revalidation import documentation_matches
+
     objectives = {o.id: o for o in intent.objectives if o.disposition == "executable"}
     for step in batch.recommendations:
         objective = objectives.get(step.objective_id or "")
@@ -199,7 +204,9 @@ def validate_batch(batch: RecipePlan, intent: ModernizationIntentPlan) -> None:
             t.recipe == step.recipe
             and t.options == step.options
             and t.recipe_lock == step.recipe_lock
-            and t.documentation == step.documentation
+            and documentation_matches(
+                intent, objective.id, t.documentation, step.documentation, state_directory
+            )
             and t.artifact == step.recipe_artifact
             for t in objective.transformations
         ):
