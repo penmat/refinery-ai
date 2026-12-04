@@ -75,3 +75,13 @@ async def test_disconnect_releases_stream_without_worker_changes(tmp_path):
     stream = stream_events(Gone(), JournalCatalog(tmp_path, Path(".refinery")), "a" * 32, 0)
     assert [part async for part in stream] == []
     assert path.exists()
+
+
+def test_run_list_identifies_the_monitored_repository_not_state_directory(tmp_path):
+    repository = tmp_path / "spring-petclinic-rest"
+    repository.mkdir()
+    app = create_app(repository, Path("custom-state"), allowed_host="testserver")
+    with TestClient(app) as client:
+        data = client.get("/api/runs").json()
+    assert data["project_name"] == "spring-petclinic-rest"
+    assert data["runs"] == []

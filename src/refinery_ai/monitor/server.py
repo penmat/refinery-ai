@@ -87,7 +87,11 @@ def create_app(
     @app.get("/api/runs")
     def runs() -> Any:
         items = catalog.list_runs()
-        return {"runs": items, "diagnostics": catalog.discovery_diagnostics}
+        return {
+            "project_name": repository.resolve().name,
+            "runs": items,
+            "diagnostics": catalog.discovery_diagnostics,
+        }
 
     def check_run(run_id: str) -> None:
         try:
