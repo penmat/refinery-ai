@@ -319,3 +319,24 @@ def test_missing_independent_oracle_does_not_spend_agent_attempts(tmp_path):
     assert result.published_revision is None
     assert agent.calls == 0
     assert "independent verification" in result.steps[0].message.lower()
+
+
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_noop_publication_records_only_completed_verified_work(tmp_path, succeeds):
+    from pathlib import Path
+
+    from refinery_ai.migrations.run_store import MigrationRunStore
+
+    class Noop:
+        def run(self, *args, **kwargs):
+            return green().model_copy(update={"exit_code": 0 if succeeds else 1})
+
+    result = setup(tmp_path, recipe_runner=Noop()).run(apply=True)
+    publication = MigrationRunStore(tmp_path, Path(".refinery"), result.run_id).load_publication()
+    if succeeds:
+        assert publication is not None and publication.completed
+        assert (
+            publication.starting_revision == publication.target_revision == result.starting_revision
+        )
+    else:
+        assert publication is None

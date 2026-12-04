@@ -294,7 +294,7 @@ def publish_result(ctx: MigrationExecutionContext, state: MigrationExecutionStat
         state.publish
         and state.baseline_verification is not None
         and state.baseline_verification.green
-        and state.current_revision != state.starting_revision
+        and (state.current_revision != state.starting_revision or state.status == "completed")
     ):
         intent = PublicationIntent(
             starting_revision=state.starting_revision, target_revision=state.current_revision
