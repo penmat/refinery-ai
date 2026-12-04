@@ -324,6 +324,10 @@ def _resolve_intent_once(
                 )
                 for step in steps:
                     step.options.update(companions)
+                if companions.get("preserveLegacyH2Keywords"):
+                    from refinery_ai.legacy_drive_bootstrap_support import MANUAL_H2_LIMITATION
+
+                    limitations.append(MANUAL_H2_LIMITATION)
                 if selected_boot.startswith("3."):
                     from refinery_ai.hibernate_sequence_support import (
                         prepare_hibernate_sequence_edits,

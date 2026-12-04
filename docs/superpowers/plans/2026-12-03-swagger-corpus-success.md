@@ -56,10 +56,11 @@ Own `evals/verify_swagger_documentation.py` and Maven fixture under `tests/fixtu
 
 ### Task 5: Corpus verification and integration
 
-- [ ] Fresh 13-project baseline run: full mode, Java21, pi repair with approved configured provider/model.
-- [ ] Classify real failures and fix reproducible migration defects with focused regressions; retry affected projects.
-- [ ] Report targets, executed/skipped tests, findings and unresolved blockers separately; do not call needs_review completed.
-- [ ] Full Python suite, lint/types/format, independent review, completion report and commit; integrate per user authorization.
+- [x] Fresh 13-project baseline run: full mode, Java21, pi repair with approved configured provider/model.
+- [x] Classify real failures and fix reproducible migration defects with focused regressions; retry affected projects.
+- [x] Report targets, executed/skipped tests, findings and unresolved blockers separately; do not call needs_review completed.
+- [x] Full Python suite (1,377 passed, one skipped), lint/types/format, independent review and completion report.
+- [ ] Commit and integrate locally into main under the existing user authorization; verify the merged result.
 
 ### Runtime preservation defects discovered during Task 5
 
@@ -70,4 +71,4 @@ Own `evals/verify_swagger_documentation.py` and Maven fixture under `tests/fixtu
 - [x] Replace Petclinic's inferred required fields with restoration of original read-only identifier validation; keep its optional API fields optional and preserve unrelated managed entities during deletion.
 - [x] Verify ownership boundaries and saved-plan compatibility for all new optional Boot conversion fields; review and run the complete suite after integration.
 - [x] Reproduce stale documentation snapshots after Java 21 prerequisites; derive exact child snapshots from verified publications without mutating original plans or accepting changed metadata. Independent review and 21 focused regressions pass; full suite 1,314 passed, one skipped.
-- [ ] Complete fresh normal Newbee full-mode replay and Zfile runtime comparison. Shop is tracked separately by explicit user decision after its legacy Spring Cloud startup failure; the acceptance target is the remaining 12 projects.
+- [x] Complete fresh normal Newbee full-mode replay and Zfile runtime comparison. Shop is tracked separately by explicit user decision after its legacy Spring Cloud startup failure; the acceptance target is the remaining 12 projects.

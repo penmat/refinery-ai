@@ -164,7 +164,9 @@ class OpenRewriteAdapter:
                 )
                 if result.green and apply:
                     try:
-                        changes = prepare_boot_source_edits(snapshot.repository, options)
+                        changes = prepare_boot_source_edits(
+                            snapshot.repository, options, after_rewrite=True
+                        )
                         apply_boot_source_edits(changes)
                         if changes:
                             result = result.model_copy(

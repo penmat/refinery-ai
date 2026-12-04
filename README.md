@@ -482,6 +482,24 @@ uv run refinery run-corpus \
   --mode full --target-java 21 --jobs 3
 ```
 
+For the pinned 12-project scope from the baseline investigation, with Shop tracked
+separately for its Spring Cloud runtime migration, use:
+
+```bash
+uv run refinery run-corpus \
+  evals/corpora/refinery-java21-baseline.yaml \
+  --mode full --target-java 21 --jobs 3 --baseline-tests-only \
+  --repair-backend pi --coding-agent-provider openrouter \
+  --coding-agent-model moonshotai/kimi-k2.6
+```
+
+This uses Pi and the configured OpenRouter credentials for semantic repairs.
+The [verification report](docs/superpowers/reports/2026-12-03-baseline-migration-verification.md)
+separates target verification, executed tests, runtime probes and remaining
+findings. Several original projects have no tests; XXL Job skips its tests by
+default. Existing Zfile H2 1.x databases require an offline export/import before
+the H2 2.x application can open them; source migration does not modify databases.
+
 Mode runs use the same analysis, planning, migration, repair and verification workflow
 as `refinery run --mode full --target-java 21 --apply`, in a fresh clone for each
 project. They support the existing selection, timeout, concurrency and repair options.

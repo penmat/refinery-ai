@@ -1,0 +1,229 @@
+schema_version: 1
+corpus:
+  id: refinery-java21-baseline
+  name: Pinned Java 21 / Spring Boot 3 baseline scope
+  description: Twelve pinned source projects from the 2026-12-03 corpus investigation. Shop is tracked separately
+    pending its Spring Cloud runtime migration. Build outcomes, executed tests, runtime probes and remaining findings
+    are separate evidence.
+  source_context: 2026-12-03 baseline migration investigation
+  generated_on: '2026-12-03'
+  caveats:
+  - Run with --mode full --target-java 21; needs_review can mean targets passed with findings remaining.
+  - Shop is intentionally excluded by user decision; the original 13-project baseline corpus is unchanged.
+  - A successful build with no tests or skipped tests is not a passing test suite. Consult the evaluation report
+    for runtime verification scope.
+  - Existing Zfile H2 1.x files require a separate offline migration; the source migration does not modify databases.
+  defaults:
+    source_java: '8'
+    build_system: maven
+    framework: spring-boot
+    migration_goal:
+      target_java: '21'
+      intent: compatibility
+      change_appetite: minimal
+      preserve_architecture: true
+      upgrade_dependencies: only_when_required
+      success_criteria:
+      - project compiles on Java 21
+      - available tests pass; absent and skipped tests are reported
+      - no unrelated refactoring
+      - application behavior is preserved within recorded verification scope
+projects:
+- id: spring-thymeleaf-shop
+  name: spring-thymeleaf-shop
+  repo_url: https://github.com/CharlesFrost/spring-thymeleaf-shop
+  tier: easy
+  category: mvc-shop
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_2
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_3
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_4
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_5
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_6
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_1
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  - org.openrewrite.java.migrate.UpgradeToJava17
+  notes: Spring Boot 2.1.7, JPA, Security, Thymeleaf, and H2; clean migration fixture.
+  ref: 4b5e59f1dc24789dde18920a36897391f3c9ce97
+- id: kid-bank
+  name: kid-bank
+  repo_url: https://github.com/tedyoung/kid-bank
+  tier: normal
+  category: financial-web-app
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_1
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  notes: MVC, Data JPA, PostgreSQL, Thymeleaf, and tests.
+  ref: bb6376dffdf021dd6ab22e6224d3be997c1094b9
+- id: spring-petclinic-rest
+  name: spring-petclinic-rest
+  repo_url: https://github.com/spring-petclinic/spring-petclinic-rest
+  ref: 517a399cabe4dd7a40c07a81facd599df3cbf9cd
+  tier: baseline
+  category: veterinary-rest
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.springdoc.SpringFoxToSpringDoc
+  - org.openrewrite.java.migrate.UpgradeToJava17
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_1
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  - org.openrewrite.java.springdoc.UpgradeSpringDoc_2_5
+  notes: Reference-sized REST/JPA application; verify a Java 8 commit or branch before pinning the fixture.
+- id: flight-booking
+  name: flight-booking
+  repo_url: https://github.com/sameerean/flight-booking
+  tier: easy
+  category: flight-booking-rest
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_1
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_2
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_3
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_4
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_5
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_6
+  - org.openrewrite.java.springdoc.SpringFoxToSpringDoc
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7
+  - org.openrewrite.java.migrate.UpgradeToJava17
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  notes: Spring Data JPA, H2, Swagger, several domain endpoints, and tests.
+  ref: 70b0d9fee1e78a5df7bdebe388430756cfa1956f
+- id: spring-boot-blog-app
+  name: spring-boot-blog-app
+  repo_url: https://github.com/skarware/spring-boot-blog-app
+  tier: normal
+  category: blog-web-app
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_3
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_4
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_5
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_6
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7
+  - org.openrewrite.java.migrate.UpgradeToJava17
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_1
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  notes: Boot 2.2.6, Web, JPA, Security, H2, Lombok, and Thymeleaf.
+  ref: 28b0f6b477a37fa329e18c3591e62f0deb9ac4f0
+- id: spring-boot-blog-rest-api
+  name: Spring-Boot-Blog-REST-API
+  repo_url: https://github.com/osopromadze/Spring-Boot-Blog-REST-API
+  tier: advanced
+  category: blog-rest
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_2
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_3
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_4
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_5
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_6
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7
+  - org.openrewrite.java.migrate.UpgradeToJava17
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_1
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  notes: Security/JWT, MySQL, JPA/Hibernate, Docker, Swagger/docs, and a longer project history.
+  ref: 29a2558f5dfe9d65cd4ac8f23184f27ce939d0aa
+- id: spring-boot-crud-rest
+  name: spring-boot-crud-rest
+  repo_url: https://github.com/davidarchanjo/spring-boot-crud-rest
+  tier: easy
+  category: crud-rest
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_6
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7
+  - org.openrewrite.java.migrate.UpgradeToJava17
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_1
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  notes: DTO, service, and repository layers with JPA, H2, ModelMapper, Lombok, and tests.
+  ref: 30e2a038e262f1e3fb0a73838e45af5b33b599aa
+- id: my-blog-zhenfeng13
+  name: My-Blog
+  repo_url: https://github.com/ZHENFENG13/My-Blog
+  tier: normal
+  category: blog-web-app
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.migrate.UpgradeToJava17
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  notes: Established Java 8-era Spring Boot/MyBatis/Thymeleaf blogging system with strong community provenance.
+  ref: f0c238daadd7d061b0d91f64ca692297a57634b0
+- id: newbee-mall
+  name: newbee-mall
+  repo_url: https://github.com/newbee-ltd/newbee-mall
+  tier: advanced
+  category: ecommerce
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.migrate.UpgradeToJava17
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_1
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  - org.openrewrite.java.spring.boot3.UpgradeMyBatisToSpringBoot_3_2
+  notes: Established open-source e-commerce application with catalog, cart, checkout, orders, members, and admin;
+    pin a validated Java 8-era ref. Original repository has no test suite; migration runtime evidence is recorded
+    separately.
+  ref: a069069b07027613bf0e7f571736be86f431faee
+- id: newbee-mall-api
+  name: newbee-mall-api
+  repo_url: https://github.com/newbee-ltd/newbee-mall-api
+  tier: normal
+  category: ecommerce-rest
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.springdoc.SpringFoxToSpringDoc
+  - org.openrewrite.java.migrate.UpgradeToJava17
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_1
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  notes: Backend-focused REST API using Spring Boot, MyBatis, Swagger, and MySQL; good provenance and migration
+    surface. Original repository has no test suite; migration runtime evidence is recorded separately.
+  ref: 0879d5a1fac0c2a42c99eaf70d8b2f6e92aa05a4
+- id: xxl-job
+  name: xxl-job
+  repo_url: https://github.com/xuxueli/xxl-job
+  ref: 43dcd655cdfd7d11c62bc87335ff4d2ba49718a0
+  tier: advanced
+  category: distributed-job-scheduler
+  test_configuration_needed: false
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.migrate.UpgradeToJava17
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  - org.openrewrite.java.migrate.jakarta.RemoveJakartaAnnotationDependencyWhenManagedBySpringBoot
+  - org.openrewrite.java.migrate.jakarta.RemoveJakartaAnnotationDependencyWhenManagedBySpringBoot
+  - org.openrewrite.java.spring.boot3.UpgradeMyBatisToSpringBoot_3_2
+  - org.openrewrite.java.migrate.jakarta.RemoveJakartaAnnotationDependencyWhenManagedBySpringBoot
+  notes: Established distributed scheduling platform; release 2.5.0 targets Java 8 with Spring Boot 2.7.18 and uses
+    MySQL. Original build disables tests; 3 service-free methods can be enabled explicitly, while 18 methods require
+    configured contexts or services.
+- id: zfile
+  name: ZFile
+  repo_url: https://github.com/zfile-dev/zfile
+  ref: 082bb0721372208dbd94b3d85c28baeb63c12740
+  tier: advanced
+  category: file-management
+  test_configuration_needed: false
+  baseline_test: true
+  baseline_migrations:
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_6
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7
+  - org.openrewrite.java.migrate.UpgradeToJava17
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_1
+  - org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_2
+  - org.openrewrite.java.migrate.jakarta.JavaxServletToJakartaServlet
+  - org.openrewrite.java.migrate.jakarta.MigrationToJakarta10Apis
+  notes: Widely adopted file-listing and storage-management application; the pinned 3.x release targets Java 8 with
+    Spring Boot 2.5.4 and integrates multiple cloud and object-storage providers. Original repository has no test
+    suite; migration runtime evidence is recorded separately. Existing H2 1.x databases require an offline backup/export/import
+    before a migrated H2 2.x application opens them.

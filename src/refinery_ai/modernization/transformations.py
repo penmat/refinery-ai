@@ -48,9 +48,28 @@ def validate_options(recipe: str, options: dict[str, str | int | bool]) -> None:
             "removeLegacyAzureBom",
             "migrateLegacyGoogleSso",
             "preserveLegacyHibernateSequence",
+            "h2Version",
+            "saTokenVersion",
+            "preserveLegacyWebDavMethods",
+            "preserveLegacyH2Keywords",
+            "deferLegacyDriveContext",
         }
         if not required <= options.keys() or options.keys() - required - companions:
             raise ValueError("Unsupported framework options")
+        dav_options = {"saTokenVersion", "preserveLegacyWebDavMethods"}
+        if options.keys() & dav_options and (
+            not dav_options <= options.keys()
+            or options.get("saTokenVersion") != "1.46.0"
+            or not str(options["newVersion"]).startswith("3.5.")
+        ):
+            raise ValueError("WebDAV compatibility requires verified SaToken 1.46.0 / Boot 3.5")
+        drive_options = {"h2Version", "preserveLegacyH2Keywords", "deferLegacyDriveContext"}
+        if options.keys() & drive_options and (
+            not drive_options <= options.keys()
+            or not str(options["newVersion"]).startswith("3.5.")
+            or re.fullmatch(r"2\.\d+\.\d+", str(options.get("h2Version", ""))) is None
+        ):
+            raise ValueError("Legacy drive compatibility requires a complete Boot 3.5 / H2 2 plan")
         for name in options.keys() & companions:
             value = options[name]
             if recipe != "refinery.UpgradeSpringBoot" or not str(options["newVersion"]).startswith(
@@ -61,6 +80,9 @@ def validate_options(recipe: str, options: dict[str, str | int | bool]) -> None:
                 "removeLegacyAzureBom",
                 "migrateLegacyGoogleSso",
                 "preserveLegacyHibernateSequence",
+                "preserveLegacyH2Keywords",
+                "deferLegacyDriveContext",
+                "preserveLegacyWebDavMethods",
             }:
                 if value is not True:
                     raise ValueError("Compatibility flags must be explicitly enabled")
@@ -224,6 +246,37 @@ def recipe_entries(
                     }
                 },
             ]
+        )
+    if "saTokenVersion" in options:
+        entries.extend(
+            [
+                {
+                    "org.openrewrite.maven.ChangeDependencyGroupIdAndArtifactId": {
+                        "oldGroupId": "cn.dev33",
+                        "oldArtifactId": "sa-token-spring-boot-starter",
+                        "newArtifactId": "sa-token-spring-boot3-starter",
+                        "newVersion": options["saTokenVersion"],
+                        "overrideManagedVersion": True,
+                    }
+                },
+                {
+                    "org.openrewrite.maven.UpgradeDependencyVersion": {
+                        "groupId": "cn.dev33",
+                        "artifactId": "sa-token-spring-boot3-starter",
+                        "newVersion": options["saTokenVersion"],
+                    }
+                },
+            ]
+        )
+    if "h2Version" in options:
+        entries.append(
+            {
+                "org.openrewrite.maven.UpgradeDependencyVersion": {
+                    "groupId": "com.h2database",
+                    "artifactId": "h2",
+                    "newVersion": options["h2Version"],
+                }
+            }
         )
     if "mybatisVersion" in options:
         entries.append(

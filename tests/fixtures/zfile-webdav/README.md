@@ -1,0 +1,11 @@
+# Zfile SaToken / WebDAV fixture
+
+`SaTokenConfigure.legacy.java` is the original source at `082bb072` (the full commit is recorded in the runtime audit). The modern unmodified config and three routing/constant owners come from `62b021e35be5161ac44765c2cecc331f3528b60d`, based on published Boot candidate `e14e950394d5e20ac7bda71a6b1b94f39ef76637`. `SaTokenConfigure.target.java` is the actual compiled/running diagnostic source at `e06ca630ed07ca56b5739e7b7944f179a34b81b6`. See `sha256.json` for byte hashes.
+
+The proven diagnostic patch SHA256 is `398920956379f6668c54cf05167a735bdb58a243158c28dba6ef03cb40a992a2`. SaToken is pinned to 1.46.0 and the Boot3 starter. The wrapper allows only PROPFIND, PROPPATCH and REPORT on the exact registered `/webdav` route or its slash-delimited children. It preserves the admin interceptor, delegates other requests to the original HTTP-method hook, retains the other eight hooks and restores the replaced hook on destruction.
+
+The source helper compares token fingerprints (comments/formatting ignored, Resource's javax→Jakarta import normalized) to these reviewed owners. New/custom routing, auth or firewall policy fails closed. Regression tests compare generated policy tokens with the independent target fixture, preserve comments, and reject changed admin rules, prefix/route registrations, extra custom hooks, unverified versions and partial saved options.
+
+Run `.venv/bin/pytest --no-cov tests/test_legacy_webdav_support.py`. These are source/planning tests. Actual Java21 runtime proof is separately retained under `.refinery/real-project-runs/zfile-runtime-audit/diagnostic-dav-01`: all25 baseline observations, authorized207 response, outside/near-prefix/default-denial controls, original OPTIONS parity and policy invariants. These tests do not claim arbitrary WebDAV mutation support or database migration.
+
+`MiltonConfiguration.pattern.java` is the exact full-mode Java prerequisite output retained at `1694ffaea66bf6f1641087fe1a6e2b8bc8d4bf43`. Its sole semantic-equivalent source difference from the earlier fixture is an `instanceof AnnotationResourceFactory factory` binding replacing the test and cast. The helper recognizes this one additional complete token fingerprint, preserves its bytes, and still rejects altered security-manager/routing policy. No general Java normalization is enabled.

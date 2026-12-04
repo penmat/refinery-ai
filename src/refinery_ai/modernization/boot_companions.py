@@ -80,6 +80,45 @@ def _with_additional_options(
     versions: VersionCandidateProvider,
     result: dict[str, str | bool],
 ) -> dict[str, str | bool]:
+    from refinery_ai.legacy_drive_bootstrap_support import (
+        CONTEXT,
+        SERVICE,
+        h2_owner,
+        prepare_legacy_drive_bootstrap_edits,
+    )
+
+    if any((snapshot.repository / path).exists() for path in (SERVICE, CONTEXT)):
+        prepare_legacy_drive_bootstrap_edits(snapshot.repository)
+        if not target_boot.startswith("3.5."):
+            raise ValueError("No verified legacy drive Boot destination")
+        managed = versions.managed_versions(
+            "org.springframework.boot", "spring-boot-dependencies", target_boot
+        )
+        pin = managed.get(("com.h2database", "h2"), "")
+        if not re.fullmatch(r"2\.\d+\.\d+", pin):
+            raise ValueError("No exact destination BOM H2 version")
+        current, _ = h2_owner(snapshot.repository)
+        if (
+            current is not None
+            and current not in {"1.4.197", "1.4.200"}
+            and (
+                not re.fullmatch(r"2\.\d+\.\d+", current)
+                or tuple(map(int, current.split("."))) > tuple(map(int, pin.split(".")))
+            )
+        ):
+            raise ValueError("Unverified or newer H2 version requires explicit review")
+        result.update(h2Version=pin, preserveLegacyH2Keywords=True, deferLegacyDriveContext=True)
+    from refinery_ai.legacy_webdav_support import CONFIG as WEB_DAV_CONFIG
+    from refinery_ai.legacy_webdav_support import prepare_legacy_webdav_edits
+
+    if (snapshot.repository / WEB_DAV_CONFIG).exists():
+        prepare_legacy_webdav_edits(snapshot.repository)
+        if not target_boot.startswith("3.5.") or not any(
+            candidate.version == "1.46.0"
+            for candidate in versions.candidates("cn.dev33", "sa-token-spring-boot3-starter")
+        ):
+            raise ValueError("No verified SaToken 1.46.0 / Boot 3.5 WebDAV mapping")
+        result.update(saTokenVersion="1.46.0", preserveLegacyWebDavMethods=True)
     observed = {(d.group, d.artifact) for d in snapshot.dependencies}
     jjwt = ("io.jsonwebtoken", "jjwt")
     if jjwt in observed:
