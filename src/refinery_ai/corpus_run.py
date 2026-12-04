@@ -31,6 +31,7 @@ class CorpusProject(BaseModel):
     test_configuration_needed: bool = False
     baseline_test: bool = False
     baseline_migrations: list[str] = Field(default_factory=list)
+    verification_manifest: Path | None = None
 
 
 class CorpusDefinition(BaseModel):
@@ -92,8 +93,16 @@ class CorpusRunResult(BaseModel):
 def load_corpus(path: Path) -> CorpusDefinition:
     """Load and validate a corpus YAML document."""
 
-    document = yaml.safe_load(path.expanduser().resolve().read_text())
-    return CorpusDefinition.model_validate(document)
+    corpus_path = path.expanduser().resolve()
+    document = yaml.safe_load(corpus_path.read_text())
+    corpus = CorpusDefinition.model_validate(document)
+    for project in corpus.projects:
+        if project.verification_manifest is not None:
+            manifest = project.verification_manifest.expanduser()
+            if not manifest.is_absolute():
+                manifest = corpus_path.parent / manifest
+            project.verification_manifest = manifest.resolve()
+    return corpus
 
 
 def load_failed_project_ids(path: Path) -> frozenset[str]:
@@ -190,6 +199,8 @@ class CorpusRunner:
             if target_java is not None
             else None
         )
+        if self.mode is None and any(project.verification_manifest for project in corpus.projects):
+            raise ValueError("verification_manifest requires a modernization mode run")
         self.target_java = target_java
         self.corpus = corpus
         self.output_directory = output_directory.expanduser().resolve()
@@ -383,6 +394,10 @@ class CorpusRunner:
                         if value is not None:
                             command.extend([flag, value])
                     if profile is None:
+                        if project.verification_manifest is not None:
+                            command.extend(
+                                ["--verification-manifest", str(project.verification_manifest)]
+                            )
                         result_path.parent.mkdir(parents=True, exist_ok=True)
                         result_path.unlink(missing_ok=True)
                         command.extend(["--result-json", str(result_path)])

@@ -9,6 +9,7 @@ from pathlib import Path
 from refinery_ai.migrations.run_store import safe_owned_path, safe_state_root
 from refinery_ai.modernization.models import Contract, ModernizationIntentPlan
 from refinery_ai.modernization.store import intent_digest
+from refinery_ai.modernization.verification import validate_followup_verification
 
 
 class PlanSupplement(Contract):
@@ -49,6 +50,7 @@ class SupplementStore:
         ):
             raise ValueError("Supplement changes the saved destination or remediation scope")
         ModernizationIntentPlan.model_validate(plan.model_dump())
+        validate_followup_verification(plan, root)
 
     def append(
         self, root: ModernizationIntentPlan, previous: list[str], plan: ModernizationIntentPlan

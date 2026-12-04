@@ -8,6 +8,7 @@ from uuid import uuid4
 from pydantic import Field
 
 from refinery_ai.config import Settings
+from refinery_ai.migration_contracts import MigrationCapabilityError, MigrationContract
 from refinery_ai.modernization.compatibility import CompatibilityProvider
 from refinery_ai.modernization.evidence import ProjectEvidence, collect_evidence
 from refinery_ai.modernization.models import (
@@ -272,6 +273,7 @@ def _resolve_intent_once(
         targets.append(target)
         steps = []
         documentation_step = None
+        migration_gaps = []
         if mode is ModernizationMode.FULL and not followup:
             from refinery_ai.modernization.documentation import plan_documentation_upgrade
 
@@ -282,9 +284,11 @@ def _resolve_intent_once(
                     catalog,
                     VersionCandidateProvider(root / settings.state_directory / "cache/versions"),
                 )
+            except MigrationCapabilityError as error:
+                migration_gaps.append(error.to_gap())
             except (ValueError, OSError) as error:
                 blocked.append(str(error))
-        if selected_boot != current_boot or documentation_step is not None:
+        if selected_boot != current_boot or documentation_step is not None or migration_gaps:
             selected_entry = next(
                 (e for e in compatibility.entries if e["version"] == selected_boot), None
             )
@@ -315,31 +319,39 @@ def _resolve_intent_once(
                 )
                 if documentation_step is not None:
                     steps = [documentation_step]
-                from refinery_ai.modernization.boot_companions import companion_options
+                from refinery_ai.modernization.boot_companions import plan_companions
 
-                companions = companion_options(
+                companions = plan_companions(
                     evidence.snapshot,
                     selected_boot,
                     VersionCandidateProvider(root / settings.state_directory / "cache/versions"),
                 )
+                migration_gaps.extend(companions.gaps)
                 for step in steps:
-                    step.options.update(companions)
-                if companions.get("preserveLegacyH2Keywords"):
-                    from refinery_ai.legacy_drive_bootstrap_support import MANUAL_H2_LIMITATION
-
-                    limitations.append(MANUAL_H2_LIMITATION)
+                    step.options.update(companions.options)
                 if selected_boot.startswith("3."):
                     from refinery_ai.hibernate_sequence_support import (
                         prepare_hibernate_sequence_edits,
                     )
+                    from refinery_ai.modernization.boot_capabilities import discover_boot_gaps
                     from refinery_ai.oauth2_support import prepare_oauth2_edits
 
-                    if prepare_oauth2_edits(root):
+                    migration_gaps.extend(discover_boot_gaps(evidence.snapshot, selected_boot))
+                    for option, prepare in (
+                        ("migrateLegacyGoogleSso", prepare_oauth2_edits),
+                        ("preserveLegacyHibernateSequence", prepare_hibernate_sequence_edits),
+                    ):
+                        try:
+                            if prepare(root):
+                                for step in steps:
+                                    step.options[option] = True
+                        except MigrationCapabilityError as error:
+                            if not any(g.capability == error.capability for g in migration_gaps):
+                                migration_gaps.append(error.to_gap())
+                    if migration_gaps:
                         for step in steps:
-                            step.options["migrateLegacyGoogleSso"] = True
-                    if prepare_hibernate_sequence_edits(root):
-                        for step in steps:
-                            step.options["preserveLegacyHibernateSequence"] = True
+                            step.migration_contract = MigrationContract(gaps=migration_gaps)
+                        limitations.extend(g.reason for g in migration_gaps)
                 limitations.append(
                     "Framework migration uses an exact owner upgrade and bounded "
                     "Jakarta namespace changes; additional API changes must pass "
@@ -958,6 +970,9 @@ def _resolve_intent_once(
         blocked_reasons=blocked,
         objectives=objectives,
     )
+    from refinery_ai.modernization.verification import bind_intent_verification
+
+    bind_intent_verification(plan, settings, followup=followup)
     validate_intent(plan, catalog)
     IntentPlanStore(root, settings.state_directory).save(plan)
     return plan

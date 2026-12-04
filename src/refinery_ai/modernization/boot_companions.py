@@ -2,8 +2,10 @@
 
 import re
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from refinery_ai.migration_contracts import MigrationCapabilityError, MigrationGap
 from refinery_ai.models import DiscoverySnapshot
 from refinery_ai.modernization.companion_owners import (
     CompanionOwners,
@@ -24,11 +26,29 @@ THYMELEAF_COMPANIONS = (
 )
 
 
+@dataclass(frozen=True)
+class CompanionPlan:
+    options: dict[str, str | bool]
+    gaps: list[MigrationGap]
+
+
 def companion_options(
     snapshot: DiscoverySnapshot, target_boot: str, versions: VersionCandidateProvider
 ) -> dict[str, str | bool]:
+    """Compatibility interface for callers that require fully supported companions."""
+    plan = plan_companions(snapshot, target_boot, versions)
+    if plan.gaps:
+        gap = plan.gaps[0]
+        raise MigrationCapabilityError(gap.capability, gap.reason, tuple(gap.files))
+    return plan.options
+
+
+def plan_companions(
+    snapshot: DiscoverySnapshot, target_boot: str, versions: VersionCandidateProvider
+) -> CompanionPlan:
+    """Retain independent proven work while accumulating semantic capability gaps."""
     if not target_boot.startswith("3."):
-        return {}
+        return CompanionPlan({}, [])
     observed = {(d.group, d.artifact) for d in snapshot.dependencies}
     needed = [entry for entry in THYMELEAF_COMPANIONS if entry[:2] in observed]
     mybatis = ("org.mybatis.spring.boot", "mybatis-spring-boot-starter")
@@ -52,26 +72,47 @@ def companion_options(
         if not version:
             raise ValueError(f"No exact destination BOM version for {group}:{replacement}")
         result[option] = exact_version(version)
+    gaps = []
     if mybatis in observed:
-        if not target_boot.startswith("3.5."):
-            raise ValueError("No verified MyBatis compatibility mapping for destination Boot")
         assert owners is not None
-        current = owners.version(mybatis)
-        match = re.fullmatch(r"(2\.\d+|3\.0)\.(\d+)", current or "")
-        if not match:
-            raise ValueError("No verified MyBatis compatibility mapping for source version")
-        if match[1] == "3.0" and int(match[2]) >= 5:
-            return _with_additional_options(snapshot, target_boot, versions, result)
-        # 3.0.5 establishes the Boot 3.5 baseline; never select a 4.x or prerelease.
-        candidates = [
-            c.version
-            for c in versions.candidates(*mybatis)
-            if re.fullmatch(r"3\.0\.\d+", c.version) and int(c.version.split(".")[-1]) >= 5
-        ]
-        if not candidates:
-            raise ValueError("No exact Boot 3.5 compatible MyBatis starter available")
-        result["mybatisVersion"] = max(candidates, key=lambda v: int(v.split(".")[-1]))
-    return _with_additional_options(snapshot, target_boot, versions, result)
+        try:
+            result.update(_mybatis_options(owners, target_boot, versions))
+        except MigrationCapabilityError as error:
+            gaps.append(error.to_gap())
+    # Every independent rule still runs, including its ownership validation.
+    result = _with_additional_options(snapshot, target_boot, versions, result)
+    return CompanionPlan(result, gaps)
+
+
+def _mybatis_options(
+    owners: CompanionOwners, target_boot: str, versions: VersionCandidateProvider
+) -> dict[str, str | bool]:
+    mybatis = ("org.mybatis.spring.boot", "mybatis-spring-boot-starter")
+    current = owners.version(mybatis)
+    if not target_boot.startswith("3.5."):
+        raise MigrationCapabilityError(
+            "mybatis-api",
+            "No verified MyBatis compatibility mapping for destination Boot",
+            ("pom.xml",),
+        )
+    match = re.fullmatch(r"(2\.\d+|3\.0)\.(\d+)", current or "")
+    if not match:
+        raise MigrationCapabilityError(
+            "mybatis-api",
+            "No verified MyBatis compatibility mapping for source version",
+            ("pom.xml",),
+        )
+    if match[1] == "3.0" and int(match[2]) >= 5:
+        return {}
+    # 3.0.5 establishes the Boot 3.5 baseline; never select a 4.x or prerelease.
+    candidates = [
+        c.version
+        for c in versions.candidates(*mybatis)
+        if re.fullmatch(r"3\.0\.\d+", c.version) and int(c.version.split(".")[-1]) >= 5
+    ]
+    if not candidates:
+        raise ValueError("No exact Boot 3.5 compatible MyBatis starter available")
+    return {"mybatisVersion": max(candidates, key=lambda v: int(v.split(".")[-1]))}
 
 
 def _with_additional_options(
@@ -80,45 +121,6 @@ def _with_additional_options(
     versions: VersionCandidateProvider,
     result: dict[str, str | bool],
 ) -> dict[str, str | bool]:
-    from refinery_ai.legacy_drive_bootstrap_support import (
-        CONTEXT,
-        SERVICE,
-        h2_owner,
-        prepare_legacy_drive_bootstrap_edits,
-    )
-
-    if any((snapshot.repository / path).exists() for path in (SERVICE, CONTEXT)):
-        prepare_legacy_drive_bootstrap_edits(snapshot.repository)
-        if not target_boot.startswith("3.5."):
-            raise ValueError("No verified legacy drive Boot destination")
-        managed = versions.managed_versions(
-            "org.springframework.boot", "spring-boot-dependencies", target_boot
-        )
-        pin = managed.get(("com.h2database", "h2"), "")
-        if not re.fullmatch(r"2\.\d+\.\d+", pin):
-            raise ValueError("No exact destination BOM H2 version")
-        current, _ = h2_owner(snapshot.repository)
-        if (
-            current is not None
-            and current not in {"1.4.197", "1.4.200"}
-            and (
-                not re.fullmatch(r"2\.\d+\.\d+", current)
-                or tuple(map(int, current.split("."))) > tuple(map(int, pin.split(".")))
-            )
-        ):
-            raise ValueError("Unverified or newer H2 version requires explicit review")
-        result.update(h2Version=pin, preserveLegacyH2Keywords=True, deferLegacyDriveContext=True)
-    from refinery_ai.legacy_webdav_support import CONFIG as WEB_DAV_CONFIG
-    from refinery_ai.legacy_webdav_support import prepare_legacy_webdav_edits
-
-    if (snapshot.repository / WEB_DAV_CONFIG).exists():
-        prepare_legacy_webdav_edits(snapshot.repository)
-        if not target_boot.startswith("3.5.") or not any(
-            candidate.version == "1.46.0"
-            for candidate in versions.candidates("cn.dev33", "sa-token-spring-boot3-starter")
-        ):
-            raise ValueError("No verified SaToken 1.46.0 / Boot 3.5 WebDAV mapping")
-        result.update(saTokenVersion="1.46.0", preserveLegacyWebDavMethods=True)
     observed = {(d.group, d.artifact) for d in snapshot.dependencies}
     jjwt = ("io.jsonwebtoken", "jjwt")
     if jjwt in observed:

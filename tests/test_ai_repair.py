@@ -17,7 +17,6 @@ from refinery_ai.migrations.deterministic_repair import (
     configure_boot3_test_compatibility,
     configure_boot_validation_starter,
     configure_openapi_generator_for_springdoc,
-    make_password_encoder_bean_independent,
     migrate_removed_hibernate6_apis,
     remove_legacy_global_method_security_inheritance,
     remove_legacy_hibernate4_integrations,
@@ -63,7 +62,10 @@ def test_repair_chain_uses_ai_after_deterministic_rules_do_not_match(
 ) -> None:
     source = tmp_path / "src/main/java/SwaggerConfiguration.java"
     source.parent.mkdir(parents=True)
-    source.write_text("import springfox.documentation.spring.web.plugins.Docket;\n")
+    source.write_text(
+        "import springfox.documentation.spring.web.plugins.Docket;\n"
+        "@Configuration class InventorySwaggerConfig { Docket api() { return null; } }\n"
+    )
     install_repair_graph(
         monkeypatch,
         {
@@ -93,11 +95,17 @@ def test_repair_chain_uses_ai_after_deterministic_rules_do_not_match(
             priority="high",
             confidence=1,
         ),
-        VerificationResult(command=["mvn", "test"], exit_code=1, duration_seconds=0),
+        VerificationResult(
+            command=["mvn", "test"],
+            exit_code=1,
+            duration_seconds=0,
+            stdout="package springfox.documentation.spring.web.plugins does not exist",
+        ),
     )
 
     assert result.green
     assert result.stdout == "Converted Docket"
+    assert source.read_text() == "class SwaggerConfiguration {}\n"
 
 
 def test_springdoc_repair_scope_contains_only_residual_java(tmp_path: Path) -> None:
@@ -314,9 +322,7 @@ def test_new_maven_coordinate_is_checked_and_rejected(tmp_path: Path, monkeypatc
 
     monkeypatch.setattr("refinery_ai.agents.ai_repair.subprocess.run", unavailable)
 
-    error = _validate_new_maven_coordinates(
-        tmp_path, {pom: original}, {pom: proposal}
-    )
+    error = _validate_new_maven_coordinates(tmp_path, {pom: original}, {pom: proposal})
 
     assert error is not None
     assert "io.milton:milton-server-ce:4.0.3" in error
@@ -784,9 +790,7 @@ def test_boot_32_repair_aligns_custom_boot_property(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("version", ["3.5.3", "3.6.0"])
-def test_maven_wrapper_repair_raises_distribution_to_minimum(
-    tmp_path: Path, version: str
-) -> None:
+def test_maven_wrapper_repair_raises_distribution_to_minimum(tmp_path: Path, version: str) -> None:
     properties = tmp_path / ".mvn/wrapper/maven-wrapper.properties"
     properties.parent.mkdir(parents=True)
     properties.write_text(
@@ -796,9 +800,7 @@ def test_maven_wrapper_repair_raises_distribution_to_minimum(
     failure = VerificationResult(
         command=["./mvnw", "clean", "test"],
         exit_code=1,
-        stderr=(
-            "maven-clean-plugin:3.4.1 requires Maven version 3.6.3"
-        ),
+        stderr=("maven-clean-plugin:3.4.1 requires Maven version 3.6.3"),
         duration_seconds=0,
     )
 
@@ -1026,7 +1028,7 @@ def test_validation_repair_covers_boot_2_bridge_releases(tmp_path: Path, minor: 
     assert "spring-boot-starter-validation" in pom.read_text()
 
 
-def test_boot_26_repair_breaks_password_encoder_configuration_cycle(
+def test_boot_26_named_password_encoder_cycle_is_not_deterministic(
     tmp_path: Path,
 ) -> None:
     source = tmp_path / "src/main/java/example/WebSecurityConfig.java"
@@ -1049,14 +1051,11 @@ def test_boot_26_repair_breaks_password_encoder_configuration_cycle(
         duration_seconds=0,
     )
 
-    assert springdoc_repair_applicable(tmp_path, failure)
-    assert make_password_encoder_bean_independent(tmp_path, failure) == (
-        "src/main/java/example/WebSecurityConfig.java",
-    )
-    assert "public static BCryptPasswordEncoder bcryptEncoder()" in source.read_text()
+    assert not springdoc_repair_applicable(tmp_path, failure)
+    assert "public static" not in source.read_text()
 
 
-def test_deterministic_boot_26_repair_handles_security_configuration_cycle(
+def test_deterministic_boot_26_repair_defers_security_configuration_cycle(
     tmp_path: Path,
 ) -> None:
     source = tmp_path / "src/main/java/example/WebSecurityConfig.java"
@@ -1077,6 +1076,7 @@ def test_deterministic_boot_26_repair_handles_security_configuration_cycle(
         duration_seconds=0,
     )
 
+    original = source.read_text()
     result = DeterministicMigrationRepairer().repair(
         tmp_path,
         RecipeRecommendation(
@@ -1090,9 +1090,8 @@ def test_deterministic_boot_26_repair_handles_security_configuration_cycle(
         failure,
     )
 
-    assert result.green
-    assert "password-encoder bean independent" in result.stdout
-    assert "public static BCryptPasswordEncoder bcryptEncoder()" in source.read_text()
+    assert not result.green
+    assert source.read_text() == original
 
 
 def test_security_58_repair_uses_explicit_ant_path_request_matchers(
@@ -1211,7 +1210,7 @@ class SwaggerConfig {}
     assert "springfox" not in updated
 
 
-def test_deterministic_springfox_repair_deletes_unconverted_docket_config(
+def test_deterministic_springfox_repair_preserves_unconverted_docket_config(
     tmp_path: Path,
 ) -> None:
     source = tmp_path / "src/main/java/example/MySwaggerConfig.java"
@@ -1243,14 +1242,12 @@ class MySwaggerConfig {
         confidence=1,
     )
 
-    result = DeterministicMigrationRepairer().repair(tmp_path, step, failure)
-
-    assert result.green
-    assert "Removed obsolete Springfox" in result.stdout
-    assert not source.exists()
+    original = source.read_text()
+    assert not DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
+    assert source.read_text() == original
 
 
-def test_deterministic_springfox_repair_removes_handler_provider_workaround(
+def test_deterministic_springfox_repair_preserves_handler_provider_workaround(
     tmp_path: Path,
 ) -> None:
     source = tmp_path / "src/main/java/example/ApplicationSwaggerConfig.java"
@@ -1303,16 +1300,9 @@ class ApplicationSwaggerConfig {
         confidence=1,
     )
 
-    result = DeterministicMigrationRepairer().repair(tmp_path, step, failure)
-
-    assert result.green
-    updated = source.read_text()
-    assert "springfoxHandlerProviderBeanPostProcessor" not in updated
-    assert "springfox.documentation.spring.web.plugins" not in updated
-    assert "BeanPostProcessor" not in updated
-    assert "@Configuration" in updated
-    assert "@Import" not in updated
-    assert "annotation.Import" not in updated
+    original = source.read_text()
+    assert not DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
+    assert source.read_text() == original
 
 
 def test_boot_30_repair_removes_legacy_method_security_superclass(
@@ -1493,7 +1483,7 @@ def test_deterministic_repair_replaces_removed_boot_2_apis(tmp_path: Path) -> No
     assert "bannerMode(org.springframework.boot.Banner.Mode.OFF)" in updated_initializer
 
 
-def test_deterministic_repair_preserves_legacy_mockito_null_matching(tmp_path: Path) -> None:
+def test_deterministic_repair_does_not_change_mockito_expectations(tmp_path: Path) -> None:
     source = tmp_path / "src/test/java/example/RedisCacheTest.java"
     source.parent.mkdir(parents=True)
     source.write_text(
@@ -1521,9 +1511,10 @@ def test_deterministic_repair_preserves_legacy_mockito_null_matching(tmp_path: P
         confidence=1,
     )
 
-    assert springdoc_repair_applicable(tmp_path, failure)
-    assert DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
-    assert "nullable(String.class)" in source.read_text()
+    original = source.read_text()
+    assert springdoc_repair_applicable(tmp_path, failure) is False
+    assert not DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
+    assert source.read_text() == original
 
 
 @pytest.mark.parametrize("artifact", ["mockito-all", "mockito-core"])
@@ -1707,7 +1698,6 @@ def test_deterministic_repair_finishes_security_6_authentication_manager(
         "class SecurityConfig {\n"
         f" {marker}{marker}public void configure(AuthenticationManagerBuilder auth) "
         "throws Exception {\n"
-        "  auth.userDetailsService(userDetailsService);\n"
         " }\n"
         f" {marker}{marker}@Bean(BeanIds.AUTHENTICATION_MANAGER)\n"
         " public AuthenticationManager authenticationManagerBean() throws Exception {\n"
@@ -1744,7 +1734,7 @@ def test_deterministic_repair_finishes_security_6_authentication_manager(
     assert "configuration.getAuthenticationManager()" in updated
 
 
-def test_deterministic_repair_allows_legacy_circular_references(tmp_path: Path) -> None:
+def test_deterministic_repair_does_not_bypass_test_circular_references(tmp_path: Path) -> None:
     properties = tmp_path / "module/src/test/resources/application.properties"
     properties.parent.mkdir(parents=True)
     properties.write_text("spring.jpa.show-sql=false\n")
@@ -1766,9 +1756,10 @@ def test_deterministic_repair_allows_legacy_circular_references(tmp_path: Path) 
         confidence=1,
     )
 
-    assert springdoc_repair_applicable(tmp_path, failure)
-    assert DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
-    assert "spring.main.allow-circular-references=true" in properties.read_text()
+    original = properties.read_text()
+    assert springdoc_repair_applicable(tmp_path, failure) is False
+    assert not DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
+    assert properties.read_text() == original
 
 
 def test_deterministic_repair_migrates_removed_boot_test_annotations(tmp_path: Path) -> None:
@@ -1928,7 +1919,7 @@ def test_deterministic_repair_removes_thymeleaf_2_only_joda_dialect(tmp_path: Pa
     assert "localeResolver" in updated
 
 
-def test_deterministic_repair_makes_list_derived_query_explicit(tmp_path: Path) -> None:
+def test_deterministic_repair_defers_list_derived_query_semantics(tmp_path: Path) -> None:
     repository_source = tmp_path / "src/main/java/example/PostRepository.java"
     repository_source.parent.mkdir(parents=True)
     repository_source.write_text(
@@ -1962,10 +1953,12 @@ def test_deterministic_repair_makes_list_derived_query_explicit(tmp_path: Path) 
         confidence=1,
     )
 
-    assert springdoc_repair_applicable(tmp_path, failure)
-    assert DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
-    assert "findByTagsIn(List<Tag>" in repository_source.read_text()
-    assert "repository.findByTagsIn(tags, pageable)" in service_source.read_text()
+    repository_before = repository_source.read_text()
+    service_before = service_source.read_text()
+    assert not springdoc_repair_applicable(tmp_path, failure)
+    assert not DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
+    assert repository_source.read_text() == repository_before
+    assert service_source.read_text() == service_before
 
 
 def test_deterministic_repair_disambiguates_custom_repository_get_by_id(
@@ -2089,9 +2082,7 @@ def test_deterministic_boot_30_repair_upgrades_milton_for_jakarta(tmp_path: Path
     failure = VerificationResult(
         command=["mvn", "test"],
         exit_code=1,
-        stdout=(
-            "io.milton.servlet.MiltonFilter cannot be converted to jakarta.servlet.Filter"
-        ),
+        stdout=("io.milton.servlet.MiltonFilter cannot be converted to jakarta.servlet.Filter"),
         duration_seconds=0,
     )
     step = RecipeRecommendation(
@@ -2237,7 +2228,7 @@ def test_deterministic_repair_makes_private_bean_method_public(tmp_path: Path) -
     assert "public PasswordEncoder passwordEncoder()" in source.read_text()
 
 
-def test_deterministic_repair_adds_ids_to_h2_comment_seed_rows(tmp_path: Path) -> None:
+def test_deterministic_repair_does_not_synthesize_h2_seed_ids(tmp_path: Path) -> None:
     seed = tmp_path / "src/main/resources/sql/import-h2.sql"
     seed.parent.mkdir(parents=True)
     seed.write_text(
@@ -2261,13 +2252,9 @@ def test_deterministic_repair_adds_ids_to_h2_comment_seed_rows(tmp_path: Path) -
         confidence=1,
     )
 
-    result = DeterministicMigrationRepairer().repair(tmp_path, step, failure)
-
-    assert result.green
-    updated = seed.read_text()
-    assert "COMMENT (comment_id, post_id" in updated
-    assert "VALUES (1, 1, 2" in updated
-    assert "VALUES (2, 3, 4" in updated
+    original = seed.read_text()
+    assert not DeterministicMigrationRepairer().repair(tmp_path, step, failure).green
+    assert seed.read_text() == original
 
 
 def test_deterministic_repair_restores_fastjson1_redis_configuration(
@@ -2382,7 +2369,7 @@ def test_ai_repair_can_fix_generated_annotations_without_residual_java(
     assert "OpenAPI Generator compatibility" in result.stdout
 
 
-def test_boot3_repair_preserves_generated_validation_and_updates_legacy_jpql(
+def test_boot3_repair_requires_generator_binding_and_query_semantics(
     tmp_path: Path,
 ) -> None:
     pom = tmp_path / "pom.xml"
@@ -2410,17 +2397,14 @@ def test_boot3_repair_preserves_generated_validation_and_updates_legacy_jpql(
         duration_seconds=0,
     )
 
-    repairs = configure_boot3_test_compatibility(tmp_path, failure)
-
-    assert repairs
-    assert "<useBeanValidation>true</useBeanValidation>" in pom.read_text()
-    updated = repository.read_text()
-    assert "WHERE visit.pet.id=" in updated
-    assert "WHERE pet.type.id=" in updated
-    assert springdoc_repair_applicable(tmp_path, failure)
+    pom_before = pom.read_text()
+    repository_before = repository.read_text()
+    assert configure_boot3_test_compatibility(tmp_path, failure) == ()
+    assert pom.read_text() == pom_before
+    assert repository.read_text() == repository_before
 
 
-def test_boot35_repair_preserves_trailing_slash_routes_and_delete_order(
+def test_boot35_repair_defers_route_and_delete_order_semantics(
     tmp_path: Path,
 ) -> None:
     controller = tmp_path / "src/main/java/example/OwnerController.java"
@@ -2451,15 +2435,11 @@ def test_boot35_repair_preserves_trailing_slash_routes_and_delete_order(
         duration_seconds=0,
     )
 
-    repairs = configure_boot3_test_compatibility(tmp_path, failure)
-
-    assert repairs
-    assert '@GetMapping(value = {"", "/"}' in controller.read_text()
-    assert "this.em.remove" not in repository.read_text()
-    assert (
-        "this.em.detach(this.em.getReference(PetType.class, petType.getId()));"
-        in repository.read_text()
-    )
+    controller_before = controller.read_text()
+    repository_before = repository.read_text()
+    assert configure_boot3_test_compatibility(tmp_path, failure) == ()
+    assert controller.read_text() == controller_before
+    assert repository.read_text() == repository_before
 
 
 def test_boot3_repair_does_not_infer_required_without_generator_provenance(tmp_path: Path) -> None:
@@ -2503,7 +2483,7 @@ def test_boot3_repair_does_not_infer_required_without_generator_provenance(tmp_p
     assert "      required:\n        - id\n    User:" in spec.read_text()
 
 
-def test_boot3_repair_does_not_rewrite_jdbc_sql_and_can_restore_old_damage(
+def test_boot3_repair_does_not_guess_jpql_or_jdbc_columns(
     tmp_path: Path,
 ) -> None:
     jdbc = tmp_path / "src/main/java/example/jdbc/JdbcVisitRepositoryImpl.java"
@@ -2524,7 +2504,7 @@ def test_boot3_repair_does_not_rewrite_jdbc_sql_and_can_restore_old_damage(
     )
 
     assert "WHERE pet_id=" in jdbc.read_text()
-    assert "WHERE visit.pet.id=" in jpa.read_text()
+    assert "WHERE pet_id=" in jpa.read_text()
     jdbc.write_text('query("SELECT * FROM visits WHERE visit.pet.id=:id");\n')
 
     configure_boot3_test_compatibility(
@@ -2537,7 +2517,7 @@ def test_boot3_repair_does_not_rewrite_jdbc_sql_and_can_restore_old_damage(
         ),
     )
 
-    assert "WHERE pet_id=" in jdbc.read_text()
+    assert "WHERE visit.pet.id=" in jdbc.read_text()
 
 
 def test_wrapper_security_repair_preserves_authentication_hook_import(tmp_path: Path) -> None:
@@ -2788,7 +2768,7 @@ components:
     assert spec.read_text() == first
 
 
-def test_pet_type_delete_repair_preserves_unrelated_persistence_context(tmp_path: Path) -> None:
+def test_pet_type_deletion_is_preserved_for_model_repair(tmp_path: Path) -> None:
     source = tmp_path / "src/main/java/example/jpa/JpaPetTypeRepositoryImpl.java"
     source.parent.mkdir(parents=True)
     source.write_text(
@@ -2807,12 +2787,9 @@ def test_pet_type_delete_repair_preserves_unrelated_persistence_context(tmp_path
         "an unsaved transient instance of 'org.springframework.samples.petclinic.model.PetType'",
     )
 
-    assert configure_boot3_test_compatibility(tmp_path, failure)
-    updated = source.read_text()
-    assert "this.em.clear()" not in updated
-    assert "this.em.detach(this.em.getReference(PetType.class, petTypeId));" in updated
-    assert "this.em.remove(" not in updated
-    assert updated.index(".executeUpdate();") < updated.index("this.em.detach(")
+    original = source.read_text()
+    assert configure_boot3_test_compatibility(tmp_path, failure) == ()
+    assert source.read_text() == original
 
 
 def test_pet_type_delete_repair_requires_recognized_bulk_delete(tmp_path: Path) -> None:
@@ -2836,7 +2813,9 @@ def test_pet_type_delete_repair_requires_recognized_bulk_delete(tmp_path: Path) 
     assert source.read_text() == original
 
 
-def test_readonly_validation_repair_ignores_passing_controller_summaries(tmp_path: Path) -> None:
+def test_readonly_validation_repair_uses_specs_instead_of_controller_summaries(
+    tmp_path: Path,
+) -> None:
     (tmp_path / "pom.xml").write_text(_legacy_openapi_validation_pom())
     spec = tmp_path / "src/main/resources/api-docs.yml"
     spec.parent.mkdir(parents=True)
@@ -2860,5 +2839,5 @@ components:
         "Status expected:<400> but was:<201>\n"
         "UnrelatedRestControllerTests: Tests run: 2, Failures: 0",
     )
-    assert configure_boot3_test_compatibility(tmp_path, failure) == ()
-    assert spec.read_text() == original
+    assert configure_boot3_test_compatibility(tmp_path, failure)
+    assert 'x-field-extra-annotation: "@jakarta.validation.constraints.NotNull"' in spec.read_text()

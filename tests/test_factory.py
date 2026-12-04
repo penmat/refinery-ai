@@ -3,6 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pytest
 from langchain_openai import ChatOpenAI
 from typer.testing import CliRunner
 
@@ -600,7 +601,7 @@ def test_mybatis3_failure_is_retryable_after_ordering_repair() -> None:
     assert retryable == {"org.openrewrite.java.spring.boot3.UpgradeMyBatisToSpringBoot_3_0"}
 
 
-def test_boot_failures_are_retryable_after_h2_and_fastjson_repairs() -> None:
+def test_retired_seed_failure_does_not_expand_fastjson_retry_hint() -> None:
     retryable = _retryable_repaired_recipes(
         Path("."),
         'NULL not allowed for column "COMMENT_ID"\n'
@@ -608,7 +609,6 @@ def test_boot_failures_are_retryable_after_h2_and_fastjson_repairs() -> None:
     )
 
     assert retryable == {
-        "org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_0",
         "org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0",
     }
 
@@ -676,7 +676,7 @@ def test_boot3_failure_is_retryable_after_generator_repair_is_available(
     assert retryable == {"org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0"}
 
 
-def test_boot3_failure_is_retryable_after_test_compatibility_repair_is_available(
+def test_query_semantics_are_not_declared_deterministically_retryable(
     tmp_path: Path,
 ) -> None:
     retryable = _retryable_repaired_recipes(
@@ -684,7 +684,7 @@ def test_boot3_failure_is_retryable_after_test_compatibility_repair_is_available
         "shouldDeletePet:213 » InvalidDataAccessApiUsage",
     )
 
-    assert retryable == {"org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0"}
+    assert retryable == frozenset()
 
 
 def test_boot2_validation_failure_is_retryable_after_dependency_repair() -> None:
@@ -698,13 +698,13 @@ def test_boot2_validation_failure_is_retryable_after_dependency_repair() -> None
     }
 
 
-def test_boot26_circular_security_failure_is_retryable_after_repair() -> None:
+def test_named_security_cycle_is_not_declared_deterministically_retryable() -> None:
     retryable = _retryable_repaired_recipes(
         Path("."),
         "BeanCurrentlyInCreationException: webSecurityConfig",
     )
 
-    assert retryable == {"org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_6"}
+    assert retryable == frozenset()
 
 
 def test_boot27_repository_rest_override_failure_is_retryable(tmp_path: Path) -> None:
@@ -935,3 +935,24 @@ def test_plan_command_accepts_repository_as_the_positional_argument(
             True,
         )
     ]
+
+
+@pytest.mark.parametrize(
+    "diagnostic",
+    [
+        'NULL not allowed for column "COMMENT_ID"',
+        "BeanCurrentlyInCreationException: webSecurityConfig",
+        "InventoryQuery: InvalidDataAccessApiUsage",
+        "WarehouseEndpointContract: Status expected:<400> but was:<201>",
+        "package springfox.documentation.spring.web.plugins does not exist",
+        "package springfox.documentation.builders does not exist",
+        "InventoryQuery: BadSqlGrammar",
+        "BeanCurrentlyInCreationException: unresolvable circular reference",
+        "java.lang.NullPointerException at inventory.InventoryTest.query",
+    ],
+)
+def test_application_semantic_failures_do_not_advertise_deterministic_retry(
+    tmp_path: Path,
+    diagnostic: str,
+) -> None:
+    assert _retryable_repaired_recipes(tmp_path, diagnostic) == frozenset()

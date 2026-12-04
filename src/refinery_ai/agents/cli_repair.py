@@ -126,14 +126,17 @@ class CliRepairAgent(ABC):
             )
         command = self.command()
         prompt = (
-            "Repair the failed Java migration in this repository. Inspect any relevant files "
+            "Resolve the failed or unsupported Java migration in this repository. "
+            "Inspect any relevant files "
             "and run build commands as needed. Preserve application behavior, validation and "
             "authorization. Do not weaken checks, remove tests, or disable validation. "
+            "Existing executable test bodies and test-selection settings are frozen; only "
+            "mechanical test import changes are permitted. Independent probe inputs are read-only. "
             "Do not commit, stage, change branches, or publish. Change source/configuration "
             "directly rather than adding build hooks that mutate source. "
             "Make the smallest effective repair and finish with a concise summary.\n"
             f"Project root: {repository.resolve()}\nRecipe: {step.model_dump_json()}\n"
-            f"Build failure: {failure.model_dump_json()}\n"
+            f"Migration and verification diagnostics: {failure.model_dump_json()}\n"
         )
         try:
             self._snapshot = RepairSnapshot.capture(repository)

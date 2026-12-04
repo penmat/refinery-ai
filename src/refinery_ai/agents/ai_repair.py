@@ -92,11 +92,14 @@ class AiRepairAgent:
             "grouping, and authorization behavior. A test expecting HTTP 400 indicates request "
             "validation metadata must be preserved; inspect both generator configuration and "
             "the OpenAPI contract. Do not disable checks, remove tests, weaken validation, or "
-            "edit files outside Allowed files. Do not invent dependency versions or repositories; "
+            "edit files outside Allowed files. Existing executable test bodies, test-selection "
+            "settings and independent verification inputs are frozen. Only mechanical test "
+            "import changes are permitted. Do not invent dependency versions or repositories; "
             "only change dependency coordinates when the supplied files or build diagnostics "
             "provide evidence for a resolvable version.\n"
-            f"Recipe: {step.recipe}\nAllowed files: {[str(path) for path in allowed]}\n"
-            f"Build failure:\n{failure.model_dump_json()}\n"
+            f"Migration plan: {step.model_dump_json()}\n"
+            f"Allowed files: {[str(path) for path in allowed]}\n"
+            f"Migration and verification diagnostics:\n{failure.model_dump_json()}\n"
             f"Rejected dependency proposals: {self._dependency_feedback}\nSources:\n"
             + "\n".join(context)
         )
@@ -345,6 +348,16 @@ def _ai_repair_files(
     root = repository.resolve()
     diagnostic = f"{failure.stdout}\n{failure.stderr}"
     allowed = set(springdoc_repair_files(repository))
+    if step.migration_contract is not None:
+        for gap in step.migration_contract.gaps:
+            for name in gap.files:
+                candidate = repository / name
+                if (
+                    candidate.is_file()
+                    and not candidate.is_symlink()
+                    and candidate.resolve().is_relative_to(repository.resolve())
+                ):
+                    allowed.add(Path(name))
 
     for match in re.finditer(
         r"(?P<path>(?:[A-Za-z]:)?[^\s:\[\]()]+\.(?:java|kt|groovy|xml|gradle|kts|ya?ml|properties))",

@@ -1050,6 +1050,16 @@ def run(
             help="Managed unattended permissions or inherit agent settings",
         ),
     ] = None,
+    verification_manifest: Annotated[
+        Path | None,
+        typer.Option(
+            "--verification-manifest",
+            help="Independent verification checks for a modernization run",
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+        ),
+    ] = None,
 ) -> None:
     """Run manually, or converge on a named profile through repeated verified migrations."""
 
@@ -1067,6 +1077,19 @@ def run(
         codex_executable,
         claude_executable,
     )
+
+    if verification_manifest is not None:
+        settings.migration_verification_manifest = verification_manifest.expanduser().resolve()
+    if settings.migration_verification_manifest is not None and modernization_plan is not None:
+        raise typer.BadParameter(
+            "Saved-plan verification checks are frozen; create a new plan to use a manifest. "
+            "Remove --verification-manifest and unset REFINERY_MIGRATION_VERIFICATION_MANIFEST "
+            "to run the saved plan."
+        )
+    if settings.migration_verification_manifest is not None and not (
+        modernization_plan is not None or (target_java is not None and profile_name is None)
+    ):
+        raise typer.BadParameter("--verification-manifest requires a modernization mode run")
 
     if mode is not None and profile_name is not None:
         raise typer.BadParameter("--mode conflicts with --profile")

@@ -139,7 +139,18 @@ def interrupted_run(root: Path):
 
 @pytest.mark.parametrize(
     "problem",
-    ["dirty", "moved", "plan", "receipt", "missing", "ref", "schema", "policy", "terminal"],
+    [
+        "dirty",
+        "moved",
+        "plan",
+        "receipt",
+        "execution",
+        "missing",
+        "ref",
+        "schema",
+        "policy",
+        "terminal",
+    ],
 )
 def test_unsafe_resume_refuses_without_deleting_owned_work(tmp_path: Path, problem: str) -> None:
     import json
@@ -173,10 +184,10 @@ def test_unsafe_resume_refuses_without_deleting_owned_work(tmp_path: Path, probl
         payload = json.loads(path.read_text())
         payload["steps"][0]["reason"] = "changed"
         path.write_text(json.dumps(payload))
-    elif problem == "receipt":
+    elif problem in {"receipt", "execution"}:
         path = store.path("step-001/step.json")
         payload = json.loads(path.read_text())
-        payload["verification"]["exit_code"] = 1
+        payload["execution" if problem == "execution" else "verification"]["exit_code"] = 1
         path.write_text(json.dumps(payload))
     elif problem == "missing":
         store.path("step-001/step.json").unlink()

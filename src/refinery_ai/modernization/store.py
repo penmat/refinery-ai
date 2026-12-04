@@ -29,6 +29,33 @@ def render_intent_summary(plan: ModernizationIntentPlan) -> str:
     lines += [f"- {t.module}: {t.component} → {t.version}. {t.rationale}" for t in plan.targets]
     lines += ["", "## Objectives"]
     lines += [f"- {o.id} ({o.disposition}): {o.rationale}" for o in plan.objectives]
+    contracts = [
+        t.migration_contract
+        for o in plan.objectives
+        for t in o.transformations
+        if t.migration_contract
+    ]
+    if contracts:
+        lines += ["", "## Migration support and independent verification"]
+        seen = set()
+        for contract in contracts:
+            for gap in contract.gaps:
+                item = f"- {gap.capability}: {gap.reason} Agent support may be required."
+                if item not in seen:
+                    lines.append(item)
+                    seen.add(item)
+                if not gap.required_checks:
+                    lines.append(
+                        f"- {gap.id}: independent verification is missing; cannot claim verified."
+                    )
+            for check in contract.checks:
+                item = (
+                    f"- Check {check.id}: {'required' if check.required else 'optional'}; "
+                    f"timeout {check.timeout}s."
+                )
+                if item not in seen:
+                    lines.append(item)
+                    seen.add(item)
     lines += ["", "## Analysis coverage"]
     lines += [f"- {a.analyzer}: {a.status}. {a.reason}" for a in plan.analysis]
     lines += [

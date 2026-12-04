@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     otel_headers: SecretStr | None = None
     otel_include_content: bool = False
     state_directory: Path = Path(".refinery")
+    migration_verification_manifest: Path | None = None
     max_repair_attempts: int = 3
     max_deterministic_repair_attempts: int = 4
     repair_mode: RepairMode = RepairMode.DISABLED

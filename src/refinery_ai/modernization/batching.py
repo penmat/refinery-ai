@@ -4,6 +4,7 @@ from uuid import uuid4
 
 from refinery_ai.config import Settings
 from refinery_ai.context_graph.models import ContextGraphInfo
+from refinery_ai.migrations.contract_verification import verification_satisfies
 from refinery_ai.migrations.execution_state import StepReceipt
 from refinery_ai.models import (
     RecipePlan,
@@ -34,7 +35,7 @@ def plan_batch(
     completed = {
         execution_identity(r.recipe)
         for r in (receipts or [])
-        if r.execution.green and r.verification.green
+        if r.execution.green and verification_satisfies(r.recipe.migration_contract, r.verification)
     }
     for objective in intent.objectives:
         if (
@@ -52,6 +53,7 @@ def plan_batch(
                 recipe=transformation.recipe,
                 recipe_artifact=transformation.artifact,
                 recipe_lock=transformation.recipe_lock,
+                migration_contract=transformation.migration_contract,
                 documentation=revalidate_documentation(
                     intent,
                     objective.id,

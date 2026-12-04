@@ -460,6 +460,55 @@ installations are discovered beneath
 `$SDKMAN_DIR/candidates/java` (or `~/.sdkman/candidates/java`). If a required major version is not
 installed, the profile run stops with an actionable error.
 
+Supply independent runtime or behavior checks explicitly when a migration needs more than a
+successful build. Keep probe scripts and baseline expectations outside the candidate repository.
+For example, save this as `/opt/migration-checks/checks.yaml`:
+
+```yaml
+schema_version: 1
+checks:
+  - id: startup-and-wiring
+    command: [python3, /opt/migration-checks/startup.py, "{repository}", "{artifacts}"]
+    capabilities: [dependency-cycle]
+    required: true
+    timeout: 120
+    java: 21
+    inputs:
+      - startup.py
+      - expected-response.json
+```
+
+```bash
+uv run refinery run --repository /path/to/project --target-java 21 --mode full \
+  --verification-manifest /opt/migration-checks/checks.yaml --apply
+```
+
+Commands are argument arrays executed without a shell. `{repository}` and `{artifacts}` expand
+at execution. Input paths are relative to the manifest (or absolute); matching command arguments are
+resolved to those frozen absolute input paths. Other command paths must be
+executable from the candidate repository, so use absolute paths for external probe scripts.
+List every probe and expectation file in `inputs`: planning freezes their SHA256 hashes, and
+changed, missing, symlinked or candidate-owned inputs are rejected. A hash mapping may also be
+supplied to assert previously captured hashes. JSON uses the same schema.
+
+Required checks gate acceptance and bind to migration gaps with matching `capabilities`.
+An optional check does not discharge a required gap, and a gap without independent verification
+remains unverified even if the build passes. Saved plans retain the check definitions and hashes.
+When running `--modernization-plan`, omit the manifest flag and unset
+`REFINERY_MIGRATION_VERIFICATION_MANIFEST`; create a new plan to change the checks.
+The configured repair backend, provider and budgets still apply; `--repair-mode disabled` keeps
+agent-required gaps visible without invoking an agent. Omitting the manifest preserves existing
+build-only behavior for migrations without capability gaps. Manifests apply to modernization
+mode runs; profile runs reject them. Follow-up plans inherit the original frozen checks.
+
+Repair attempts preserve existing executable test bodies and test-selection settings;
+imports may change mechanically. Maven test-plugin configuration, test selectors, and
+execution flags are protected. Gradle scripts are conservatively frozen during repairs
+because their executable configuration cannot be classified reliably by this guard.
+A repair requiring broader test/build changes remains unverified and needs a revised
+migration plan with appropriate independent evidence. Both deterministic and agent
+repairs roll back if they regress a previously passing required check.
+
 To run the baseline corpus through **full modernization targeting Java 21**:
 
 ```bash
@@ -522,6 +571,10 @@ before launching a child, and existing profile summaries remain supported.
 Mode runs have `profile: null`, empty `profiles` and
 `profile_stages`, and unset profile-specific cycle/completion values. Detailed
 modernization plans and progress are retained in each clone's `.refinery` directory.
+
+A corpus project may set `verification_manifest: checks/startup.yaml`. The path is resolved
+relative to the corpus YAML and passed explicitly to its modernization child. This does not
+select checks based on project names. Projects without this field keep their existing behavior.
 
 To run only corpus projects whose IDs have never appeared in an earlier run summary:
 

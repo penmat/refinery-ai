@@ -9,6 +9,8 @@ from pathlib import Path
 import yaml  # type: ignore[import-untyped]
 
 from refinery_ai.documentation_java import code_only, tokens
+from refinery_ai.migration_contracts import MigrationCapabilityError
+from refinery_ai.migration_sources import validate_source_paths
 from refinery_ai.spring_property_sources import application_sources, property_key
 
 _SETTING = "spring.jpa.properties.hibernate.id.db_structure_naming_strategy"
@@ -16,13 +18,15 @@ _SQL_TEXT = re.compile(r"--[^\n]*|/\*[\s\S]*?\*/|'(?:''|[^'])*'")
 _LEGACY_DDL = re.compile(r"^\s*CREATE\s+SEQUENCE\s+hibernate_sequence\s*$", re.I)
 
 
-def _unsupported(detail: str) -> ValueError:
-    return ValueError(f"Unsupported Hibernate sequence migration: {detail}")
+def _unsupported(detail: str) -> MigrationCapabilityError:
+    return MigrationCapabilityError(
+        "hibernate-identifiers", f"Unsupported Hibernate sequence migration: {detail}"
+    )
 
 
 def _read(root: Path, path: Path) -> str:
     if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
-        raise _unsupported("input path escapes the repository")
+        raise ValueError("input path escapes the repository")
     return path.read_text()
 
 
@@ -180,10 +184,16 @@ def _config(root: Path, resources: Path) -> dict[Path, str]:
 
 
 def prepare_hibernate_sequence_edits(root: Path) -> dict[Path, str]:
-    """Return a scoped application-property edit for a verified legacy sequence shape."""
+    """Return edits, preserving the historical no-change result for non-applicable inputs."""
+    return plan_hibernate_sequence_edits(root) or {}
+
+
+def plan_hibernate_sequence_edits(root: Path) -> dict[Path, str] | None:
+    """Return None for an unrecognized mapping, and possibly empty edits for a proven mapping."""
+    validate_source_paths(root)
     pom = root / "pom.xml"
     if not pom.is_file():
-        return {}
+        return None
     project = ET.fromstring(_read(root, pom))
     direct = {
         (d.findtext("{*}groupId"), d.findtext("{*}artifactId"))
@@ -196,11 +206,11 @@ def prepare_hibernate_sequence_edits(root: Path) -> dict[Path, str]:
         }
         <= direct
     ):
-        return {}
+        return None
     resources = root / "src/main/resources"
     ddl = _schema(root, resources / "db/migration")
     if ddl is None:
-        return {}
+        return None
     if (
         project.findall(".//{*}profiles")
         or project.findall(".//{*}modules")

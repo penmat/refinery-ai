@@ -7,6 +7,7 @@ from urllib.parse import unquote
 
 from pydantic import Field
 
+from refinery_ai.migrations.contract_verification import verification_satisfies
 from refinery_ai.migrations.execution_state import StepReceipt
 from refinery_ai.models import BuildSystem
 from refinery_ai.modernization.evidence import ProjectEvidence
@@ -107,7 +108,11 @@ def check_objectives(
         verified = [
             r
             for r in receipts
-            if r.recipe.objective_id == objective.id and r.verification.green and r.execution.green
+            if r.recipe.objective_id == objective.id
+            and verification_satisfies(
+                getattr(r.recipe, "migration_contract", None), r.verification
+            )
+            and r.execution.green
         ]
 
         def documentation_identity(
@@ -130,6 +135,9 @@ def check_objectives(
                 tuple(sorted(r.recipe.options.items())),
                 json.dumps(r.recipe.recipe_lock, sort_keys=True),
                 documentation_identity(r),
+                contract.model_dump_json()
+                if (contract := getattr(r.recipe, "migration_contract", None)) is not None
+                else None,
             )
             for r in verified
         }
@@ -140,6 +148,7 @@ def check_objectives(
                 tuple(sorted(t.options.items())),
                 json.dumps(t.recipe_lock, sort_keys=True),
                 json.dumps(t.documentation, sort_keys=True),
+                t.migration_contract.model_dump_json() if t.migration_contract else None,
             )
             for t in objective.transformations
         }
@@ -148,7 +157,9 @@ def check_objectives(
             and target_ok
             and (
                 not any(
-                    t.recipe_lock is not None or t.documentation is not None
+                    t.recipe_lock is not None
+                    or t.documentation is not None
+                    or t.migration_contract is not None
                     for t in objective.transformations
                 )
                 or expected <= identities
@@ -193,7 +204,12 @@ def check_objectives(
                     absent
                     and target_ok
                     and (
-                        objective.category != "source"
+                        (
+                            objective.category != "source"
+                            and not any(
+                                t.migration_contract is not None for t in objective.transformations
+                            )
+                        )
                         or (bool(expected) and expected <= identities)
                     )
                 ):
@@ -294,6 +310,7 @@ def _verified_dependency_absence(
             }
             or t.recipe_lock is not None
             or t.documentation is not None
+            or t.migration_contract is not None
             for t in objective.transformations
         )
         or not _complete_dependencies(evidence)

@@ -805,3 +805,44 @@ def test_corpus_cli_reports_review_separately_from_failure(tmp_path, monkeypatch
     assert "failed: 0" in result.output
     assert "timed-out: 0" in result.output
     assert "Full-mode obligations remain unresolved" in result.output
+
+
+def test_corpus_manifest_is_relative_to_definition_and_forwarded(tmp_path, monkeypatch):
+    directory = tmp_path / "definitions"
+    directory.mkdir()
+    corpus_path = _corpus(directory / "corpus.yaml")
+    corpus_path.write_text(
+        corpus_path.read_text().replace(
+            "    name: First", "    verification_manifest: checks/first.yaml\n    name: First"
+        )
+    )
+    corpus = load_corpus(corpus_path)
+    manifest = directory / "checks" / "first.yaml"
+    assert corpus.projects[0].verification_manifest == manifest
+    assert corpus.projects[1].verification_manifest is None
+    commands = []
+
+    def execute(command, log, *, timeout):
+        commands.append(command)
+        if "--result-json" in command:
+            Path(command[command.index("--result-json") + 1]).write_text(
+                json.dumps(_modernization_result("completed"))
+            )
+        return 0, None
+
+    monkeypatch.setattr(CorpusRunner, "_execute", staticmethod(execute))
+    monkeypatch.setattr(CorpusRunner, "_revision", staticmethod(lambda repository: "abc123"))
+    result = CorpusRunner(corpus, tmp_path / "run", target_java=21).run(corpus.projects)
+    assert all(project.status == "completed" for project in result.projects)
+    children = [command for command in commands if "--result-json" in command]
+    assert children[0][children[0].index("--verification-manifest") + 1] == str(manifest)
+    assert "--verification-manifest" not in children[1]
+
+
+def test_corpus_profile_rejects_verification_manifest(tmp_path):
+    corpus = load_corpus(_corpus(tmp_path / "corpus.yaml"))
+    corpus.projects[0] = corpus.projects[0].model_copy(
+        update={"verification_manifest": tmp_path / "checks.yaml"}
+    )
+    with pytest.raises(ValueError, match=r"verification.*modernization"):
+        CorpusRunner(corpus, tmp_path / "run", profile="anything")

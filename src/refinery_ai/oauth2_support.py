@@ -9,6 +9,8 @@ from pathlib import Path
 import yaml  # type: ignore[import-untyped]
 
 from refinery_ai.documentation_java import code_only, tokens
+from refinery_ai.migration_contracts import MigrationCapabilityError
+from refinery_ai.migration_sources import validate_source_paths
 from refinery_ai.spring_property_sources import application_sources, property_key
 
 _LEGACY_GROUP = "org.springframework.security.oauth.boot"
@@ -20,8 +22,10 @@ _REGISTRATIONS = (
 )
 
 
-def _unsupported(reason: str) -> ValueError:
-    return ValueError(f"Unsupported legacy OAuth2 SSO configuration: {reason}")
+def _unsupported(reason: str) -> MigrationCapabilityError:
+    return MigrationCapabilityError(
+        "oauth2-policy", f"Unsupported legacy OAuth2 SSO configuration: {reason}"
+    )
 
 
 def _maven_dependency(pom: str) -> str | None:
@@ -40,15 +44,18 @@ def _maven_dependency(pom: str) -> str | None:
         or dependencies[0] not in direct
         or root.findall(".//{*}modules")
         or root.findall(".//{*}profiles")
-        or {c.tag.rsplit("}", 1)[-1] for c in dependencies[0]}
-        != {"groupId", "artifactId", "version"}
-        or dependencies[0].findtext("{*}version") != "2.1.3.RELEASE"
         or any(
             d.findtext("{*}artifactId")
             in {"spring-boot-starter-oauth2-client", "spring-security-oauth2-client"}
             for d in direct
         )
     ):
+        raise ValueError("Unsupported legacy OAuth2 dependency ownership")
+    if {c.tag.rsplit("}", 1)[-1] for c in dependencies[0]} != {
+        "groupId",
+        "artifactId",
+        "version",
+    } or dependencies[0].findtext("{*}version") != "2.1.3.RELEASE":
         raise _unsupported("requires a single directly owned, uncustomized legacy client")
     dependency = re.compile(
         r"<dependency>\s*<groupId>"
@@ -309,11 +316,12 @@ def _authenticated_test_requests(source: str, configuration: str) -> str:
 
 def prepare_oauth2_edits(root: Path) -> dict[Path, str]:
     """Validate the observed single-provider setup and return all changes atomically."""
+    validate_source_paths(root)
     pom = root / "pom.xml"
     if not pom.is_file():
         return {}
     if pom.is_symlink():
-        raise _unsupported("symlinked Maven owner")
+        raise ValueError("symlinked Maven owner")
     updated = _maven_dependency(pom.read_text())
     if updated is None:
         return {}
@@ -328,7 +336,7 @@ def prepare_oauth2_edits(root: Path) -> dict[Path, str]:
     test_overlay = None
     for path in sorted((root / "src").rglob("*.java")):
         if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
-            raise _unsupported("source path escapes repository")
+            raise ValueError("source path escapes repository")
         source = path.read_text()
         masked = code_only(source)
         if re.search(r"@(?:[\w.]+\.)?PropertySources?\b", masked):

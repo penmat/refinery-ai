@@ -192,3 +192,61 @@ def test_run_writes_dedicated_result_artifact(tmp_path, monkeypatch, status, exi
     )
     assert result.exit_code == exit_code, result.output
     assert ModernizationRunResult.model_validate_json(result_file.read_text()) == outcome
+
+
+@pytest.mark.parametrize("with_manifest", [False, True])
+def test_run_passes_explicit_verification_manifest_to_planning(
+    tmp_path, monkeypatch, with_manifest
+):
+    from refinery_ai.modernization.runner import ModernizationRunResult
+
+    manifest = tmp_path / "checks.yaml"
+    manifest.write_text("schema_version: 1\nchecks: []\n")
+    observed = []
+
+    def start(self, **kwargs):
+        observed.append(self.settings.migration_verification_manifest)
+        return ModernizationRunResult(
+            plan_id="a" * 32, status="completed", cycles=0, message="done"
+        )
+
+    monkeypatch.setattr("refinery_ai.modernization.runner.ModernizationRunner.run_new", start)
+    arguments = ["run", "--target-java", "21", "--apply", "--repository", str(tmp_path)]
+    if with_manifest:
+        arguments.extend(["--verification-manifest", str(manifest)])
+    result = CliRunner().invoke(cli.app, arguments)
+    assert result.exit_code == 0, str(result.exception)
+    assert observed == [manifest if with_manifest else None]
+
+
+def test_profile_run_rejects_verification_manifest(tmp_path):
+    manifest = tmp_path / "checks.yaml"
+    manifest.write_text("schema_version: 1\nchecks: []\n")
+    result = CliRunner().invoke(
+        cli.app,
+        [
+            "run",
+            "--profile",
+            "anything",
+            "--verification-manifest",
+            str(manifest),
+            "--apply",
+        ],
+    )
+    assert result.exit_code == 2
+    assert "requires a modernization" in result.output
+
+
+@pytest.mark.parametrize("source", ["flag", "environment"])
+def test_saved_plan_rejects_new_manifest_configuration(tmp_path, monkeypatch, source):
+    manifest = tmp_path / "checks.yaml"
+    manifest.write_text("schema_version: 1\nchecks: []\n")
+    arguments = ["run", "--modernization-plan", "a" * 32, "--apply"]
+    if source == "flag":
+        arguments.extend(["--verification-manifest", str(manifest)])
+    else:
+        monkeypatch.setenv("REFINERY_MIGRATION_VERIFICATION_MANIFEST", str(manifest))
+    result = CliRunner().invoke(cli.app, arguments)
+    assert result.exit_code == 2
+    assert "frozen" in result.output
+    assert "new plan" in result.output

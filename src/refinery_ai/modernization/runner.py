@@ -336,12 +336,16 @@ class ModernizationRunner:
         self, intent: ModernizationIntentPlan, evidence: ProjectEvidence, plan_id: str
     ) -> ModernizationIntentPlan:
         from refinery_ai.modernization.resolver import resolve_intent
+        from refinery_ai.modernization.verification import bind_followup_verification
 
-        return resolve_intent(
+        planning_settings = self.settings.model_copy(
+            update={"migration_verification_manifest": None}
+        )
+        plan = resolve_intent(
             self.repository,
             intent.requested_jdk,
             intent.mode,
-            self.settings,
+            planning_settings,
             evidence=evidence,
             plan_id=plan_id,
             followup=True,
@@ -350,6 +354,8 @@ class ModernizationRunner:
                 "and Spring Boot destinations; all repair versions must be exact."
             ),
         )
+        bind_followup_verification(plan, intent)
+        return plan
 
     def extend_execution(
         self,

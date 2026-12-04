@@ -204,6 +204,7 @@ def validate_batch(
             t.recipe == step.recipe
             and t.options == step.options
             and t.recipe_lock == step.recipe_lock
+            and t.migration_contract == step.migration_contract
             and documentation_matches(
                 intent, objective.id, t.documentation, step.documentation, state_directory
             )

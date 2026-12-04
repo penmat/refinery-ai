@@ -16,6 +16,7 @@ from pydantic import (
 )
 
 from refinery_ai.context_graph.models import ContextGraphInfo
+from refinery_ai.migration_contracts import CheckResult, MigrationContract
 
 
 class BuildSystem(StrEnum):
@@ -136,6 +137,7 @@ class RecipeRecommendation(BaseModel):
     execution_type: ExecutionType = ExecutionType.OPENREWRITE
     recipe: str
     recipe_artifact: str | None = None
+    migration_contract: MigrationContract | None = None
     documentation: dict[str, Any] | None = None
     recipe_lock: dict[str, Any] | None = None
     objective_id: str | None = None
@@ -150,6 +152,8 @@ class RecipeRecommendation(BaseModel):
     @model_serializer(mode="wrap")
     def legacy_serialization(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         result: dict[str, Any] = handler(self)
+        if self.migration_contract is None:
+            result.pop("migration_contract", None)
         if self.documentation is None:
             result.pop("documentation", None)
         if self.recipe_lock is None:
@@ -205,6 +209,18 @@ class RepairProposal(PatchProposal):
 
 
 class VerificationResult(BaseModel):
+    contract_results: list[CheckResult] = Field(default_factory=list)
+    unresolved_gaps: list[str] = Field(default_factory=list)
+    failure_kind: str | None = None
+
+    @model_serializer(mode="wrap")
+    def legacy_serialization(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        result: dict[str, Any] = handler(self)
+        for name in ("contract_results", "unresolved_gaps", "failure_kind"):
+            if not getattr(self, name):
+                result.pop(name, None)
+        return result
+
     command: list[str]
     exit_code: int
     stdout: str = ""
@@ -213,7 +229,11 @@ class VerificationResult(BaseModel):
 
     @property
     def green(self) -> bool:
-        return self.exit_code == 0
+        return (
+            self.exit_code == 0
+            and not self.unresolved_gaps
+            and all(result.green for result in self.contract_results if result.required)
+        )
 
 
 class StepResult(BaseModel):

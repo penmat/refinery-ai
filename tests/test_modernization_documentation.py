@@ -423,7 +423,7 @@ def test_boot3_unknown_swagger_stack_reports_actionable_failure(tmp_path):
     assert "Springdoc 2" in result.stderr
 
 
-def test_wrapper_repair_preserves_legacy_request_mapping_slash(tmp_path):
+def test_wrapper_repair_defers_request_mapping_without_route_evidence(tmp_path):
     from refinery_ai.migrations.deterministic_repair import configure_boot3_test_compatibility
     from refinery_ai.models import VerificationResult
 
@@ -439,8 +439,9 @@ def test_wrapper_repair_preserves_legacy_request_mapping_slash(tmp_path):
         duration_seconds=0,
         stdout="Status expected:<200> but was:<400>",
     )
-    assert configure_boot3_test_compatibility(tmp_path, failure)
-    assert '@RequestMapping(value = {"", "/"}, method = RequestMethod.GET' in source.read_text()
+    original = source.read_text()
+    assert configure_boot3_test_compatibility(tmp_path, failure) == ()
+    assert source.read_text() == original
 
 
 @pytest.mark.parametrize(

@@ -77,6 +77,12 @@ def _failure_score(result: VerificationResult) -> tuple[int, int, int]:
 
     if result.green:
         return (0, 0, 0)
+    if result.contract_results:
+        return (
+            1,
+            len(result.unresolved_gaps),
+            sum(r.required and not r.green for r in result.contract_results),
+        )
     diagnostic = f"{result.stdout}\n{result.stderr}"
     compilation_errors = _unique_compilation_errors(diagnostic)
     if compilation_errors:

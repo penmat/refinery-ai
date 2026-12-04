@@ -60,17 +60,8 @@ def _retryable_repaired_recipes(repository: Path, failure_context: str) -> froze
     if "org/springframework/http/HttpStatusCode" in failure_context:
         retryable.add("org.openrewrite.java.springdoc.UpgradeSpringDoc_2")
     if "org/springframework/aot/AotDetector" in failure_context:
-        retryable.add(
-            "org.openrewrite.java.spring.boot3.UpgradeMyBatisToSpringBoot_3_0"
-        )
-    if 'NULL not allowed for column "COMMENT_ID"' in failure_context:
-        retryable.add("org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_0")
+        retryable.add("org.openrewrite.java.spring.boot3.UpgradeMyBatisToSpringBoot_3_0")
     if "ObjectReaderProvider cannot be converted to" in failure_context:
-        retryable.add("org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0")
-    if (
-        "Status expected:<400> but was:<201>" in failure_context
-        or "InvalidDataAccessApiUsage" in failure_context
-    ):
         retryable.add("org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0")
     pom = repository / "pom.xml"
     if pom.is_file() and "package javax.validation does not exist" in failure_context:
@@ -85,16 +76,16 @@ def _retryable_repaired_recipes(repository: Path, failure_context: str) -> froze
             f"org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_{minor}"
             for minor in range(3, 8)
         )
-    if (
-        "BeanCurrentlyInCreationException" in failure_context
-        and "webSecurityConfig" in failure_context
-    ):
-        retryable.add("org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_6")
     if "EnableGlobalMethodSecurity is required" in failure_context:
         retryable.add("org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0")
-    if (
-        "package springfox.documentation" in failure_context
-        and "does not exist" in failure_context
+    # Unknown Docket configuration and handler-provider bodies need model work;
+    # only the retained structural annotation/import repairs justify this hint.
+    if any(
+        marker in failure_context
+        for marker in (
+            "package springfox.documentation.swagger2.annotations does not exist",
+            "package springfox.documentation.spring.data.rest.configuration does not exist",
+        )
     ):
         retryable.add("org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7")
         retryable.add("org.openrewrite.java.springdoc.SpringFoxToSpringDoc")
@@ -105,16 +96,10 @@ def _retryable_repaired_recipes(repository: Path, failure_context: str) -> froze
         and "io.swagger.v3.oas.annotations.media.Schema" in failure_context
     ):
         retryable.add("org.openrewrite.java.springdoc.SpringFoxToSpringDoc")
-    if (
-        "method does not override or implement a method from a supertype"
-        in failure_context
-        and any(
-            "implements RepositoryRestConfigurer"
-            in (content := path.read_text(errors="replace"))
-            and "configureRepositoryRestConfiguration(RepositoryRestConfiguration"
-            in content
-            for path in repository.glob("src/main/java/**/*.java")
-        )
+    if "method does not override or implement a method from a supertype" in failure_context and any(
+        "implements RepositoryRestConfigurer" in (content := path.read_text(errors="replace"))
+        and "configureRepositoryRestConfiguration(RepositoryRestConfiguration" in content
+        for path in repository.glob("src/main/java/**/*.java")
     ):
         retryable.add("org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7")
     return frozenset(retryable)

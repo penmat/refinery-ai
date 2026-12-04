@@ -2,7 +2,10 @@
 
 import json
 
+from refinery_ai.agents.repair_snapshot import RepairSnapshot
 from refinery_ai.jdks import recipe_target_java
+from refinery_ai.migration_contracts import MigrationCapabilityError, MigrationContract
+from refinery_ai.migrations.contract_verification import verification_satisfies, verify_contract
 from refinery_ai.migrations.execution_context import MigrationExecutionContext
 from refinery_ai.migrations.execution_state import (
     MigrationExecutionState,
@@ -10,7 +13,7 @@ from refinery_ai.migrations.execution_state import (
     StepReceipt,
     WorkspaceState,
 )
-from refinery_ai.models import MigrationRun, RunStatus, StepResult
+from refinery_ai.models import MigrationRun, RunStatus, StepResult, VerificationResult
 
 
 def label(state: MigrationExecutionState) -> str:
@@ -27,6 +30,8 @@ def prepare_step(ctx: MigrationExecutionContext, state: MigrationExecutionState)
     state.repairs = []
     state.stage_index = state.attempt = 0
     state.pending = False
+    state.model_applied = state.retry_recipe = False
+    state.execution_gaps = []
     state.failure_reason = state.failure_message = ""
     if step.execution_type not in ctx.runner.runners:
         ctx.progress(
@@ -50,13 +55,36 @@ def execute_recipe(ctx: MigrationExecutionContext, state: MigrationExecutionStat
     snapshot = state.plan.snapshot
     if state.workspace is not None:
         snapshot = snapshot.model_copy(update={"repository": state.workspace.path})
-    state.execution = ctx.runner.runners[step.execution_type].run(
-        snapshot,
-        step,
-        apply=state.apply,
-        timeout=ctx.runner.timeout,
-        environment=ctx.environment(state.current_java),
-    )
+    backup = RepairSnapshot.capture(snapshot.repository) if state.apply else None
+    try:
+        state.execution = ctx.runner.runners[step.execution_type].run(
+            snapshot,
+            step,
+            apply=state.apply,
+            timeout=ctx.runner.timeout,
+            environment=ctx.environment(state.current_java),
+        )
+    except MigrationCapabilityError as error:
+        if backup is not None:
+            backup.restore()
+        state.execution_gaps = [error.to_gap()]
+        state.retry_recipe = True
+        state.execution = VerificationResult(
+            command=["refinery", "migration-capability"],
+            exit_code=1,
+            stderr=error.reason,
+            duration_seconds=0,
+            failure_kind="capability",
+            unresolved_gaps=[error.capability],
+        )
+    finally:
+        if backup is not None:
+            backup.close()
+    if state.execution.failure_kind == "capability":
+        if not state.apply:
+            state.failure_reason = "Migration requires code-agent support"
+            state.failure_message = state.execution.stderr
+        return
     if not state.execution.green:
         ctx.progress(f"Migration {state.index}/{len(state.plan.steps)} failed: {label(state)}")
         state.failure_reason = "Migration command failed"
@@ -77,6 +105,28 @@ def verify_candidate(ctx: MigrationExecutionContext, state: MigrationExecutionSt
             if ctx.runner.jdk_resolver is not None:
                 ctx.progress(f"Switching verification runtime to installed JDK {target} ...")
         ctx.progress(f"Verifying Migration {state.index}/{len(state.plan.steps)}: {label(state)}")
+    if state.pending and state.retry_recipe:
+        try:
+            retried = ctx.runner.runners[step.execution_type].run(
+                snapshot,
+                step,
+                apply=True,
+                timeout=ctx.runner.timeout,
+                environment=ctx.environment(state.current_java),
+            )
+        except MigrationCapabilityError as error:
+            retried = VerificationResult(
+                command=["refinery", "migration-capability"],
+                exit_code=1,
+                stderr=error.reason,
+                duration_seconds=0,
+                failure_kind="capability",
+            )
+        if not retried.green:
+            state.candidate = retried
+            return
+        state.execution = retried
+        state.retry_recipe = False
     command = ctx.runner.build_command(snapshot)
     if command is None:
         ctx.progress(
@@ -93,6 +143,31 @@ def verify_candidate(ctx: MigrationExecutionContext, state: MigrationExecutionSt
         output_limit=ctx.runner.output_limit,
         environment=ctx.environment(state.current_java),
     )
+    contract = contract_for_step(state)
+    result = verify_contract(
+        contract,
+        state.workspace.path,
+        state.workspace.artifact_directory / "checks",
+        result,
+        environment=lambda java: ctx.environment(java or state.current_java),
+        agent_applied=state.model_applied
+        or (state.pending and ctx.stages[state.stage_index].uses_model),
+    )
+    if state.retry_recipe and result.failure_kind != "integrity":
+        assert state.execution is not None
+        result = result.model_copy(
+            update={
+                "exit_code": 1,
+                "failure_kind": "capability",
+                "stderr": state.execution.stderr,
+                "unresolved_gaps": sorted(
+                    set(result.unresolved_gaps) | {gap.capability for gap in state.execution_gaps}
+                ),
+            }
+        )
+    if result.failure_kind == "integrity":
+        state.failure_reason = "Migration verification integrity failure"
+        state.failure_message = result.stderr
     state.outcome = "verification_passed" if result.green else "verification_failed"
     if state.pending:
         state.candidate = result
@@ -100,11 +175,33 @@ def verify_candidate(ctx: MigrationExecutionContext, state: MigrationExecutionSt
         state.build = result
 
 
+def contract_for_step(state: MigrationExecutionState) -> MigrationContract | None:
+    step = state.plan.steps[state.index - 1]
+    contract = step.migration_contract
+    if state.execution_gaps:
+        checks = contract.checks if contract else []
+        gaps = {gap.id: gap for gap in (contract.gaps if contract else [])}
+        for gap in state.execution_gaps:
+            gaps[gap.id] = gap.model_copy(
+                update={
+                    "required_checks": [
+                        check.id
+                        for check in checks
+                        if check.required and gap.capability in check.capabilities
+                    ]
+                }
+            )
+        contract = MigrationContract(gaps=list(gaps.values()), checks=checks)
+    return contract
+
+
 def checkpoint_step(ctx: MigrationExecutionContext, state: MigrationExecutionState) -> None:
     step = state.plan.steps[state.index - 1]
+    assert state.execution is not None and state.execution.green
     checkpoint = None
     if ctx.worktrees is not None:
-        assert state.execution is not None and state.build is not None and state.build.green
+        assert state.execution is not None and state.build is not None
+        assert verification_satisfies(contract_for_step(state), state.build)
         workspace = ctx.workspace(state)
         checkpoint = ctx.worktrees.checkpoint(
             workspace, state.index, step, state.execution, state.build, label(state)

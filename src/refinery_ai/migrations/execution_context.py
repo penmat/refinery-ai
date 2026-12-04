@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from refinery_ai.agents.repair_snapshot import RepairSnapshot
 from refinery_ai.migrations.events import MigrationReporter
 from refinery_ai.migrations.execution_state import (
     MigrationExecutionState,
@@ -29,6 +30,7 @@ class MigrationExecutionContext:
         self.worktrees: GitWorktreeManager | None = None
         self.reporter: MigrationReporter | None = None
         self.pending: TransactionalMigrationRepairer | None = None
+        self.guard: RepairSnapshot | None = None
         self.stages: tuple[MigrationRepairStage, ...] = runner.repair_stages or ()
         if runner.repair_stages is None:
             self.stages = (
@@ -59,3 +61,7 @@ class MigrationExecutionContext:
         if self.pending is not None:
             self.pending.rollback_last()
             self.pending = None
+        if self.guard is not None:
+            self.guard.restore()
+            self.guard.close()
+            self.guard = None

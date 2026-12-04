@@ -9,6 +9,7 @@ from typing import Any
 import yaml  # type: ignore[import-untyped]
 
 from refinery_ai.build_tools import build_directory, maven_command_prefix
+from refinery_ai.migration_contracts import MigrationCapabilityError
 from refinery_ai.models import BuildSystem, DiscoverySnapshot, VerificationResult
 from refinery_ai.verification import verify
 
@@ -97,6 +98,8 @@ class OpenRewriteAdapter:
                     after_rewrite=True,
                     migrate_jakarta=bool((options or {}).get("migrateJakarta")),
                 )
+            except MigrationCapabilityError:
+                raise
             except (ValueError, OSError) as error:
                 return result.model_copy(update={"exit_code": 1, "stderr": str(error)})
             originals = {path: path.read_text() for path in changes}
@@ -175,6 +178,8 @@ class OpenRewriteAdapter:
                                     + "\nApplied saved Boot source compatibility edits"
                                 }
                             )
+                    except MigrationCapabilityError:
+                        raise
                     except (ValueError, OSError) as error:
                         return result.model_copy(update={"exit_code": 1, "stderr": str(error)})
                 return result

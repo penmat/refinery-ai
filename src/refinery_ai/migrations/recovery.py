@@ -7,6 +7,7 @@ import os
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 
+from refinery_ai.migrations.contract_verification import verification_satisfies
 from refinery_ai.migrations.execution_state import (
     MigrationExecutionState,
     MigrationPolicy,
@@ -75,7 +76,8 @@ def recover_migration(
             or receipt.plan_digest != manifest.plan_digest
             or receipt.recipe != manifest.plan.steps[receipt.step - 1]
             or receipt.base_revision != point.revision
-            or not receipt.verification.green
+            or not receipt.execution.green
+            or not verification_satisfies(receipt.recipe.migration_contract, receipt.verification)
             or receipt.result.status is not RunStatus.COMPLETED
             or receipt.result.checkpoint != receipt.checkpoint
             or point.baseline is None

@@ -18,9 +18,6 @@ _MISSING_GENERATED_JAVAX_APIS = (
     "package javax.annotation does not exist",
 )
 _BOOT3_VALIDATION_FAILURE = "Status expected:<400> but was:<201>"
-_BOOT35_TRAILING_SLASH_FAILURE = re.compile(r"Status expected:<(?:200|201|404)> but was:<400>")
-_HIBERNATE6_QUERY_FAILURE = "InvalidDataAccessApiUsage"
-_JDBC_QUERY_FAILURE = "BadSqlGrammar"
 _INVALID_INFO_CONSTRUCTOR = "constructor Info in class io.swagger.v3.oas.models.info.Info"
 _SUREFIRE_TESTSET_FAILURE = "org.apache.maven.surefire.api.testset.TestSetFailedException"
 _SUREFIRE_CONSOLE_LOGGER_FAILURE = "org.apache.maven.plugin.surefire.log.api.ConsoleLogger"
@@ -30,7 +27,6 @@ _MISSING_HIBERNATE_VALIDATOR_CONSTRAINTS = (
 _MISSING_HIBERNATE_VALIDATOR_PACKAGE = "package org.hibernate.validator does not exist"
 _MISSING_JAVAX_VALIDATION = "package javax.validation does not exist"
 _MAVEN_VERSION_FAILURE = "requires Maven version 3.6.3"
-_CIRCULAR_SECURITY_CONFIGURATION = "BeanCurrentlyInCreationException"
 _REQUEST_MATCHER_SIGNATURE_FAILURE = (
     "java.lang.String cannot be converted to "
     "org.springframework.security.web.util.matcher.RequestMatcher"
@@ -43,7 +39,6 @@ _MILTON_JAVAX_FILTER_FAILURE = (
     "io.milton.servlet.MiltonFilter cannot be converted to jakarta.servlet.Filter"
 )
 _PRIVATE_BEAN_METHOD_FAILURE = "@Bean method"
-_H2_MISSING_COMMENT_ID = 'NULL not allowed for column "COMMENT_ID"'
 _BROKEN_FASTJSON2_CACHE_CONFIG = "ObjectReaderProvider cannot be converted to"
 _SPRING_DATA_FIND_ONE_ID_FAILURE = (
     "method findOne in interface org.springframework.data.repository.query.QueryByExampleExecutor"
@@ -54,11 +49,9 @@ _REMOVED_BOOT_2_API_FAILURES = (
     "symbol:   method setShowBanner(boolean)",
     "symbol:   method showBanner(boolean)",
 )
-_SPRING_DATA_LIST_QUERY_FAILURE = "Operator SIMPLE_PROPERTY on"
 _SPRING_DATA_GET_BY_ID_AMBIGUITY = "reference to getById is ambiguous"
 _MOCKITO_BYTE_BUDDY_FAILURE = "net/bytebuddy/utility/GraalImageCode"
 _REMOVED_SECURITY_ADAPTER_FAILURE = "class WebSecurityConfigurerAdapter"
-_DISALLOWED_CIRCULAR_REFERENCE_FAILURE = "unresolvable circular reference"
 _REMOVED_BOOT_TEST_ANNOTATIONS = "symbol: class SpringApplicationConfiguration"
 _REMOVED_HATEOAS_API = "package org.springframework.hateoas.mvc does not exist"
 _MISSING_SWAGGER_3_ANNOTATIONS = "package io.swagger.v3.oas.annotations.media does not exist"
@@ -67,7 +60,6 @@ _LEGACY_HIBERNATE_INTEGRATION_FAILURE = "java.lang.AbstractMethodError"
 _REMOVED_HIBERNATE_SESSION_FACTORY_BEAN = "class HibernateJpaSessionFactoryBean"
 _REMOVED_HIBERNATE_QUERY_SET_LONG = "symbol:   method setLong(java.lang.String,long)"
 _MISSING_AUTHENTICATION_MANAGER_BUILDER = "symbol:   class AuthenticationManagerBuilder"
-_BOOT_26_RECIPE = "org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_6"
 _BOOT_27_RECIPE = "org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7"
 _BOOT_30_RECIPE = "org.openrewrite.java.spring.boot3.UpgradeSpringBoot_3_0"
 _SPRING_SECURITY_58_RECIPE = "org.openrewrite.java.spring.security5.UpgradeSpringSecurity_5_8"
@@ -130,33 +122,6 @@ def make_bean_methods_non_private(repository: Path, failure: VerificationResult)
     return tuple(repaired)
 
 
-def add_missing_h2_seed_ids(repository: Path, failure: VerificationResult) -> tuple[str, ...]:
-    """Give legacy COMMENT seed rows explicit IDs after Hibernate schema changes."""
-
-    diagnostic = f"{failure.stdout}\n{failure.stderr}"
-    if _H2_MISSING_COMMENT_ID not in diagnostic:
-        return ()
-    repaired: list[str] = []
-    for path in repository.glob("src/main/resources/**/*.sql"):
-        content = path.read_text(errors="replace")
-        counter = 0
-
-        def replace(match: re.Match[str]) -> str:
-            nonlocal counter
-            counter += 1
-            return f"INSERT INTO COMMENT (comment_id, {match.group(1)})\nVALUES ({counter}, "
-
-        updated = re.sub(
-            r"INSERT INTO COMMENT \((post_id, user_id, body, create_date)\)\s*\nVALUES \(",
-            replace,
-            content,
-        )
-        if updated != content:
-            path.write_text(updated)
-            repaired.append(str(path.relative_to(repository)))
-    return tuple(repaired)
-
-
 def restore_fastjson1_cache_configuration(
     repository: Path, failure: VerificationResult
 ) -> tuple[str, ...]:
@@ -166,9 +131,12 @@ def restore_fastjson1_cache_configuration(
     if _BROKEN_FASTJSON2_CACHE_CONFIG not in diagnostic:
         return ()
     repaired: list[str] = []
-    for path in repository.glob("src/main/java/**/*CacheConfig.java"):
+    for path in repository.glob("src/main/java/**/*.java"):
         content = path.read_text(errors="replace")
-        if "FastJsonRedisSerializer" not in content or "ObjectReaderProvider" not in content:
+        if (
+            "import com.alibaba.fastjson.support.spring.FastJsonRedisSerializer;" not in content
+            or "import com.alibaba.fastjson2.reader.ObjectReaderProvider;" not in content
+        ):
             continue
         updated = content.replace(
             "import com.alibaba.fastjson2.reader.ObjectReaderProvider;",
@@ -214,16 +182,6 @@ def remove_obsolete_springfox_configuration(
     repaired: list[str] = []
     for path in repository.glob("src/main/java/**/*.java"):
         content = path.read_text(errors="replace")
-        dedicated_swagger_config = (
-            missing_springfox
-            and "@Configuration" in content
-            and re.search(r"class\s+\w*Swagger\w*Config\w*", content) is not None
-            and ("Docket" in content or "transformation of Docket" in content)
-        )
-        if dedicated_swagger_config:
-            path.unlink()
-            repaired.append(str(path.relative_to(repository)))
-            continue
         updated = content
         if missing_configuration:
             updated = re.sub(
@@ -245,47 +203,6 @@ def remove_obsolete_springfox_configuration(
                 updated,
             )
             updated = re.sub(r"(?m)^[ \t]*@EnableSwagger2WebMvc[ \t]*\n", "", updated)
-        if missing_handler_providers:
-            updated = re.sub(
-                r"(?m)^import\s+springfox\.documentation\.spring\.web\.plugins\."
-                r"(?:WebFlux|WebMvc)RequestHandlerProvider;\s*\n",
-                "",
-                updated,
-            )
-            method_marker = (
-                "public static BeanPostProcessor springfoxHandlerProviderBeanPostProcessor()"
-            )
-            method_start = updated.find(method_marker)
-            if method_start >= 0:
-                annotation_start = updated.rfind("@Bean", 0, method_start)
-                comment_start = updated.rfind("/**", 0, method_start)
-                block_start = max(annotation_start, comment_start)
-                opening = updated.find("{", method_start)
-                closing = _matching_brace(updated, opening) if opening >= 0 else None
-                if closing is not None:
-                    updated = updated[:block_start] + updated[closing + 1 :]
-            for import_name, identifier in (
-                ("org.springframework.beans.BeansException", "BeansException"),
-                (
-                    "org.springframework.beans.factory.config.BeanPostProcessor",
-                    "BeanPostProcessor",
-                ),
-                ("org.springframework.context.annotation.Bean", "@Bean"),
-                ("org.springframework.util.ReflectionUtils", "ReflectionUtils"),
-                (
-                    "org.springframework.web.servlet.mvc.method.RequestMappingInfoHandlerMapping",
-                    "RequestMappingInfoHandlerMapping",
-                ),
-                ("java.lang.reflect.Field", "Field"),
-                ("java.util.List", "List"),
-            ):
-                source_without_imports = re.sub(r"(?m)^import\s+[^;]+;\s*\n", "", updated)
-                if identifier not in source_without_imports:
-                    updated = re.sub(
-                        rf"(?m)^import\s+{re.escape(import_name)};\s*\n",
-                        "",
-                        updated,
-                    )
         if "@Import(" not in updated:
             updated = re.sub(
                 r"(?m)^import\s+org\.springframework\.context\.annotation\.Import;\s*\n",
@@ -782,29 +699,6 @@ def migrate_removed_hibernate6_apis(
     return tuple(repaired)
 
 
-def make_password_encoder_bean_independent(
-    repository: Path, failure: VerificationResult
-) -> tuple[str, ...]:
-    """Break Boot 2.6 security configuration cycles around a stateless encoder bean."""
-
-    diagnostic = f"{failure.stdout}\n{failure.stderr}"
-    if _CIRCULAR_SECURITY_CONFIGURATION not in diagnostic or "webSecurityConfig" not in diagnostic:
-        return ()
-    repaired: list[str] = []
-    pattern = re.compile(
-        r"(?P<prefix>@Bean[ \t]*\n[ \t]*public[ \t]+)"
-        r"(?!static\b)"
-        r"(?P<signature>BCryptPasswordEncoder[ \t]+bcryptEncoder[ \t]*\([ \t]*\))"
-    )
-    for path in repository.glob("src/main/java/**/*.java"):
-        content = path.read_text(errors="replace")
-        updated, replacements = pattern.subn(r"\g<prefix>static \g<signature>", content, count=1)
-        if replacements:
-            path.write_text(updated)
-            repaired.append(str(path.relative_to(repository)))
-    return tuple(repaired)
-
-
 def replace_spring_data_find_one_by_id(
     repository: Path, failure: VerificationResult
 ) -> tuple[str, ...]:
@@ -903,35 +797,6 @@ def replace_removed_boot_2_apis(repository: Path, failure: VerificationResult) -
         if updated != content:
             path.write_text(updated)
             repaired.append(str(relative))
-    return tuple(repaired)
-
-
-def allow_null_in_legacy_mockito_string_matchers(
-    repository: Path, failure: VerificationResult
-) -> tuple[str, ...]:
-    """Preserve Mockito 1's null-matching behavior in a reported failing test."""
-
-    diagnostic = f"{failure.stdout}\n{failure.stderr}"
-    if "java.lang.NullPointerException" not in diagnostic or "Tests run:" not in diagnostic:
-        return ()
-    failing_classes = {
-        match.group("class").rsplit(".", 1)[-1]
-        for match in re.finditer(r"\bat (?P<class>[\w.$]+)\.[\w$]+\([^\n]*\.java:\d+\)", diagnostic)
-    }
-    repaired: list[str] = []
-    for path in repository.rglob("*Test.java"):
-        relative = path.relative_to(repository)
-        if (
-            ".refinery" in relative.parts
-            or "target" in relative.parts
-            or path.stem not in failing_classes
-        ):
-            continue
-        content = path.read_text(errors="replace")
-        if "org.mockito" not in content or "anyString()" not in content:
-            continue
-        path.write_text(content.replace("anyString()", "nullable(String.class)"))
-        repaired.append(str(relative))
     return tuple(repaired)
 
 
@@ -1258,7 +1123,7 @@ def finish_security_6_authentication_manager(
         )
         updated = re.sub(
             rf"\n\s*{manual_marker}public void configure\(AuthenticationManagerBuilder "
-            r"[A-Za-z_$][\w$]*\) throws Exception \{.*?\n\s*\}\n",
+            r"[A-Za-z_$][\w$]*\) throws Exception \{\s*\}\n",
             "\n",
             updated,
             count=1,
@@ -1297,71 +1162,6 @@ def finish_security_6_authentication_manager(
             continue
         path.write_text(updated)
         repaired.append(str(relative))
-    return tuple(repaired)
-
-
-def allow_circular_references_for_legacy_application(
-    repository: Path, failure: VerificationResult
-) -> tuple[str, ...]:
-    """Retain a legacy application's established bean graph after Boot 2.6."""
-
-    diagnostic = f"{failure.stdout}\n{failure.stderr}"
-    if (
-        "BeanCurrentlyInCreationException" not in diagnostic
-        or _DISALLOWED_CIRCULAR_REFERENCE_FAILURE not in diagnostic
-    ):
-        return ()
-    repaired: list[str] = []
-    for path in repository.rglob("application.properties"):
-        relative = path.relative_to(repository)
-        if (
-            ".refinery" in relative.parts
-            or "target" in relative.parts
-            or "resources" not in relative.parts
-            or "test" not in relative.parts
-        ):
-            continue
-        content = path.read_text(errors="replace")
-        if "spring.main.allow-circular-references=" in content:
-            continue
-        separator = "" if not content or content.endswith("\n") else "\n"
-        path.write_text(f"{content}{separator}spring.main.allow-circular-references=true\n")
-        repaired.append(str(relative))
-    return tuple(repaired)
-
-
-def make_spring_data_list_query_explicit(
-    repository: Path, failure: VerificationResult
-) -> tuple[str, ...]:
-    """Use the ``In`` operator for a derived query receiving a List argument."""
-
-    diagnostic = f"{failure.stdout}\n{failure.stderr}"
-    if (
-        _SPRING_DATA_LIST_QUERY_FAILURE not in diagnostic
-        or "requires a scalar argument, found interface java.util.List" not in diagnostic
-    ):
-        return ()
-    method_match = re.search(
-        r"Failed to create query for method .*?\.(?P<method>findBy[A-Za-z_$][\w$]*)"
-        r"\(java\.util\.List,",
-        diagnostic,
-    )
-    if method_match is None:
-        return ()
-    method = method_match.group("method")
-    if method.endswith("In"):
-        return ()
-    repaired: list[str] = []
-    pattern = re.compile(rf"\b{re.escape(method)}\b")
-    for path in repository.rglob("*.java"):
-        relative = path.relative_to(repository)
-        if ".refinery" in relative.parts or "target" in relative.parts:
-            continue
-        content = path.read_text(errors="replace")
-        updated, replacements = pattern.subn(f"{method}In", content)
-        if replacements:
-            path.write_text(updated)
-            repaired.append(str(relative))
     return tuple(repaired)
 
 
@@ -1626,116 +1426,12 @@ def configure_boot3_test_compatibility(
     """Apply narrow compatibility fixes exposed only after a Boot 3 build compiles."""
 
     diagnostic = f"{failure.stdout}\n{failure.stderr}"
-    repairs: list[str] = []
-    pom = repository / "pom.xml"
-    if _BOOT35_TRAILING_SLASH_FAILURE.search(diagnostic):
-        for path in repository.glob("src/main/java/**/*Controller.java"):
-            content = path.read_text(errors="replace")
-            updated = re.sub(
-                r"@(Get|Post|Put|Patch|Delete)Mapping\(value\s*=\s*\"\"",
-                r'@\1Mapping(value = {"", "/"}',
-                content,
-            )
-            updated = re.sub(
-                r'@RequestMapping\(value\s*=\s*""([^)]*\))(?=\s*public\s+(?!class\b|interface\b|record\b|enum\b)[\w<>?,.\s]+\s+\w+\s*\()',
-                r'@RequestMapping(value = {"", "/"}\1',
-                updated,
-            )
-            if updated != content:
-                path.write_text(updated)
-                repairs.append(
-                    f"preserved trailing-slash routes in {path.relative_to(repository)}"
-                )
-    if _BOOT3_VALIDATION_FAILURE in diagnostic and pom.is_file():
-        content = pom.read_text(errors="replace")
-        if "openapi-generator-maven-plugin" in content and "<useBeanValidation>" not in content:
-            updated = re.sub(
-                r"^(?P<indent>[ \t]*)<configOptions>[ \t]*$",
-                lambda match: (
-                    f"{match.group('indent')}<configOptions>\n"
-                    f"{match.group('indent')}    <useBeanValidation>true</useBeanValidation>"
-                ),
-                content,
-                count=1,
-                flags=re.MULTILINE,
-            )
-            if updated != content:
-                pom.write_text(updated)
-                repairs.append("enabled Jakarta Bean Validation in generated OpenAPI DTOs")
-        repairs.extend(_restore_readonly_required_validation(repository, diagnostic))
-
-    if _HIBERNATE6_QUERY_FAILURE in diagnostic:
-        replacements = {
-            "WHERE pet_id=": "WHERE visit.pet.id=",
-            "WHERE type_id=": "WHERE pet.type.id=",
-        }
-        jpa_roots = (repository / "src/main/java",)
-        paths = (
-            path
-            for root in jpa_roots
-            for path in root.glob("**/*RepositoryImpl.java")
-            if any(part.lower().endswith("jpa") for part in path.relative_to(root).parts[:-1])
-        )
-        for path in paths:
-            content = path.read_text(errors="replace")
-            updated = content
-            for legacy, entity_path in replacements.items():
-                updated = updated.replace(legacy, entity_path)
-            if updated != content:
-                path.write_text(updated)
-                repairs.append(f"updated Hibernate 6 JPQL in {path.relative_to(repository)}")
-        transient_pet_type = (
-            "TransientObjectException: persistent instance references an unsaved transient "
-            "instance of 'org.springframework.samples.petclinic.model.PetType'"
-        )
-        if transient_pet_type in diagnostic:
-            for path in repository.glob("src/main/java/**/*PetTypeRepositoryImpl.java"):
-                content = path.read_text(errors="replace")
-                final_delete = re.compile(
-                    r'this\.em\.createQuery\("DELETE FROM PetType pettype WHERE id="\s*\+\s*'
-                    r"(?P<id>[A-Za-z_$][\w$]*|petType\.getId\(\))\)\.executeUpdate\(\);"
-                )
-                early_remove = re.compile(
-                    r"(?m)^\s*this\.em\.remove\(this\.em\.contains\(petType\) \? petType : "
-                    r"this\.em\.merge\(petType\)\);\s*\n"
-                )
-                if (
-                    len(list(final_delete.finditer(content))) != 1
-                    or len(list(early_remove.finditer(content))) != 1
-                    or "this.em.clear();" in content
-                ):
-                    continue
-                updated = early_remove.sub("", content, count=1)
-                # Bulk deletion leaves the parent cached. Evict only that identity;
-                # clear() would silently detach unrelated work in an enclosing transaction.
-                updated = final_delete.sub(
-                    r"\g<0>\n        this.em.detach(this.em.getReference(PetType.class, \g<id>));",
-                    updated,
-                    count=1,
-                )
-                if updated != content:
-                    path.write_text(updated)
-                    repairs.append(
-                        "deferred PetType deletion until after its dependent pets in "
-                        f"{path.relative_to(repository)}"
-                    )
-    if _JDBC_QUERY_FAILURE in diagnostic:
-        replacements = {
-            "WHERE visit.pet.id=": "WHERE pet_id=",
-            "WHERE pet.type.id=": "WHERE type_id=",
-        }
-        for path in repository.glob("src/main/java/**/jdbc/*RepositoryImpl.java"):
-            content = path.read_text(errors="replace")
-            updated = content
-            for entity_path, column in replacements.items():
-                updated = updated.replace(entity_path, column)
-            if updated != content:
-                path.write_text(updated)
-                repairs.append(f"restored JDBC SQL in {path.relative_to(repository)}")
-    return tuple(repairs)
+    if _BOOT3_VALIDATION_FAILURE not in diagnostic:
+        return ()
+    return _restore_readonly_required_validation(repository)
 
 
-def _restore_readonly_required_validation(repository: Path, diagnostic: str) -> tuple[str, ...]:
+def _restore_readonly_required_validation(repository: Path) -> tuple[str, ...]:
     """Restore 5.2.1's required/readOnly validation without changing API required lists.
 
     The verified Spring generator 5.2.1 -> 6.6.0 transition drops @NotNull for
@@ -1753,26 +1449,57 @@ def _restore_readonly_required_validation(repository: Path, diagnostic: str) -> 
     if pom.findtext(".//{*}properties/{*}openapi-generator-maven-plugin.version") != "5.2.1":
         return ()
     specs: set[Path] = set()
-    for plugin in pom.findall(".//{*}plugin"):
+    for plugin in pom.findall("./{*}build/{*}plugins/{*}plugin"):
         if (
             plugin.findtext("{*}groupId") != "org.openapitools"
             or plugin.findtext("{*}artifactId") != "openapi-generator-maven-plugin"
             or plugin.findtext("{*}version") != "6.6.0"
         ):
             continue
-        for config in plugin.findall(".//{*}configuration"):
+        configurations = plugin.findall(".//{*}configuration")
+        # Inherited execution overrides require effective-POM resolution. Never
+        # apply an edit from one configuration to an ambiguously shared input.
+        if len(configurations) != 1:
+            continue
+        for config in configurations:
             spec = config.findtext("{*}inputSpec", "")
-            matched = re.fullmatch(
-                r"\$\{project\.basedir\}/(src/main/resources/[\w.-]+\.ya?ml)", spec
+            # Custom templates/mappings change the meaning of field annotations.
+            # Only the standard, explicitly bound Spring generator is supported.
+            custom = any(
+                config.find(f".//{{*}}{name}") is not None
+                for name in (
+                    "templateDirectory",
+                    "templateResourcePath",
+                    "schemaMappings",
+                    "typeMappings",
+                    "importMappings",
+                    "languageSpecificPrimitives",
+                    "globalProperties",
+                    "modelsToGenerate",
+                    "configFile",
+                )
             )
             if (
-                matched
-                and config.findtext("{*}generatorName") == "spring"
-                and config.findtext("{*}configOptions/{*}useSpringBoot3") == "true"
+                custom
+                or config.findtext("{*}generatorName") != "spring"
+                or config.findtext("{*}configOptions/{*}useSpringBoot3") != "true"
+                or config.findtext("{*}configOptions/{*}useBeanValidation", "true") != "true"
+                or config.findtext("{*}generateModels", "true") != "true"
             ):
-                path = repository / matched[1]
-                if path.is_file() and path.resolve().is_relative_to(repository.resolve()):
-                    specs.add(path)
+                continue
+            spec = spec.removeprefix("${project.basedir}/")
+            relative = Path(spec)
+            if (
+                not spec
+                or "${" in spec
+                or relative.is_absolute()
+                or ".." in relative.parts
+                or relative.suffix not in {".yaml", ".yml"}
+            ):
+                continue
+            path = repository / relative
+            if path.is_file() and path.resolve().is_relative_to(repository.resolve()):
+                specs.add(path)
 
     def fields(node: Any) -> dict[str, Any]:
         if not isinstance(node, yaml.MappingNode) or node.flow_style:
@@ -1782,27 +1509,30 @@ def _restore_readonly_required_validation(repository: Path, diagnostic: str) -> 
         result = {key.value: value for key, value in node.value}
         return result if len(result) == len(node.value) else {}
 
-    controllers = {
-        name
-        for line in diagnostic.splitlines()
-        if _BOOT3_VALIDATION_FAILURE in line
-        for name in re.findall(r"([A-Z][A-Za-z0-9]+)RestControllerTests", line)
-    }
     repairs: list[str] = []
     for path in sorted(specs):
         content = path.read_text()
         try:
+            if any(
+                isinstance(token, (yaml.AliasToken, yaml.AnchorToken))
+                for token in yaml.scan(content)
+            ):
+                continue
             root = fields(yaml.compose(content))
         except yaml.YAMLError:
             continue
+        version = root.get("openapi")
+        if not isinstance(version, yaml.ScalarNode) or not version.value.startswith("3.0."):
+            continue
         schemas = fields(fields(root.get("components")).get("schemas"))
         insertions: dict[int, str] = {}
-        for name in sorted(controllers):
+        for name in sorted(schemas):
             schema = fields(schemas.get(name))
             required = schema.get("required")
             properties = schema.get("properties")
             if (
                 not isinstance(required, yaml.SequenceNode)
+                or any(key in schema for key in ("$ref", "allOf", "oneOf", "anyOf"))
                 or properties is None
                 or not fields(properties)
             ):
@@ -1820,7 +1550,10 @@ def _restore_readonly_required_validation(repository: Path, diagnostic: str) -> 
                     or readonly.tag != "tag:yaml.org,2002:bool"
                     or readonly.value.lower() != "true"
                     or (isinstance(nullable, yaml.ScalarNode) and nullable.value.lower() == "true")
-                    or "x-field-extra-annotation" in metadata
+                    or any(
+                        key in metadata
+                        for key in ("$ref", "allOf", "oneOf", "anyOf", "x-field-extra-annotation")
+                    )
                 ):
                     continue
                 index = node.start_mark.index
@@ -1864,11 +1597,7 @@ def springdoc_repair_applicable(repository: Path, failure: VerificationResult) -
             or not _has_legacy_swagger_annotations(pom.read_text(errors="replace"))
         )
     )
-    boot3_test_failure = (
-        _BOOT3_VALIDATION_FAILURE in diagnostic
-        or _HIBERNATE6_QUERY_FAILURE in diagnostic
-        or _JDBC_QUERY_FAILURE in diagnostic
-    )
+    boot3_test_failure = _BOOT3_VALIDATION_FAILURE in diagnostic
     invalid_info_constructor = _INVALID_INFO_CONSTRUCTOR in diagnostic and any(
         "return new Info(" in path.read_text(errors="replace")
         for path in repository.rglob("*.java")
@@ -1902,16 +1631,9 @@ def springdoc_repair_applicable(repository: Path, failure: VerificationResult) -
             if ".refinery" not in candidate.relative_to(repository).parts
         )
     )
-    obsolete_maven_wrapper = _MAVEN_VERSION_FAILURE in diagnostic and (
-        repository / ".mvn" / "wrapper" / "maven-wrapper.properties"
-    ).is_file()
-    circular_security_configuration = (
-        _CIRCULAR_SECURITY_CONFIGURATION in diagnostic
-        and "webSecurityConfig" in diagnostic
-        and any(
-            "BCryptPasswordEncoder bcryptEncoder()" in path.read_text(errors="replace")
-            for path in repository.glob("src/main/java/**/*.java")
-        )
+    obsolete_maven_wrapper = (
+        _MAVEN_VERSION_FAILURE in diagnostic
+        and (repository / ".mvn" / "wrapper" / "maven-wrapper.properties").is_file()
     )
     request_matcher_signature_failure = (
         "method requestMatchers" in diagnostic
@@ -1921,19 +1643,16 @@ def springdoc_repair_applicable(repository: Path, failure: VerificationResult) -
             for path in repository.glob("src/main/java/**/*.java")
         )
     )
-    legacy_method_security_configuration = (
-        any(
-            marker in diagnostic
-            for marker in (
-                _LEGACY_METHOD_SECURITY_CONFIGURATION_FAILURE,
-                _DUPLICATE_GLOBAL_METHOD_SECURITY_FAILURE,
-            )
+    legacy_method_security_configuration = any(
+        marker in diagnostic
+        for marker in (
+            _LEGACY_METHOD_SECURITY_CONFIGURATION_FAILURE,
+            _DUPLICATE_GLOBAL_METHOD_SECURITY_FAILURE,
         )
-        and any(
-            "@EnableMethodSecurity" in (content := path.read_text(errors="replace"))
-            and "extends GlobalMethodSecurityConfiguration" in content
-            for path in repository.glob("src/main/java/**/*.java")
-        )
+    ) and any(
+        "@EnableMethodSecurity" in (content := path.read_text(errors="replace"))
+        and "extends GlobalMethodSecurityConfiguration" in content
+        for path in repository.glob("src/main/java/**/*.java")
     )
     repository_rest_signature_failure = (
         "method does not override or implement a method from a supertype" in diagnostic
@@ -1950,24 +1669,9 @@ def springdoc_repair_applicable(repository: Path, failure: VerificationResult) -
     removed_boot_2_api_failure = any(
         marker in diagnostic for marker in _REMOVED_BOOT_2_API_FAILURES
     )
-    spring_data_list_query_failure = (
-        _SPRING_DATA_LIST_QUERY_FAILURE in diagnostic
-        and "requires a scalar argument, found interface java.util.List" in diagnostic
-    )
     spring_data_get_by_id_ambiguity = (
         _SPRING_DATA_GET_BY_ID_AMBIGUITY in diagnostic
         and "in org.springframework.data.jpa.repository.JpaRepository match" in diagnostic
-    )
-    legacy_mockito_null_matcher_failure = (
-        "java.lang.NullPointerException" in diagnostic
-        and "Tests run:" in diagnostic
-        and any(
-            "org.mockito" in (content := path.read_text(errors="replace"))
-            and "anyString()" in content
-            for path in repository.rglob("*Test.java")
-            if ".refinery" not in path.relative_to(repository).parts
-            and "target" not in path.relative_to(repository).parts
-        )
     )
     conflicting_explicit_mockito_failure = _MOCKITO_BYTE_BUDDY_FAILURE in diagnostic and any(
         re.search(
@@ -1982,10 +1686,6 @@ def springdoc_repair_applicable(repository: Path, failure: VerificationResult) -
         for path in repository.rglob("*.java")
         if ".refinery" not in path.relative_to(repository).parts
         and "target" not in path.relative_to(repository).parts
-    )
-    disallowed_circular_reference_failure = (
-        "BeanCurrentlyInCreationException" in diagnostic
-        and _DISALLOWED_CIRCULAR_REFERENCE_FAILURE in diagnostic
     )
     removed_boot_test_annotations = _REMOVED_BOOT_TEST_ANNOTATIONS in diagnostic
     removed_hateoas_api = _REMOVED_HATEOAS_API in diagnostic and "ResourceSupport" in diagnostic
@@ -2031,18 +1731,14 @@ def springdoc_repair_applicable(repository: Path, failure: VerificationResult) -
         or missing_validation_implementation
         or partial_boot3_property_upgrade
         or obsolete_maven_wrapper
-        or circular_security_configuration
         or request_matcher_signature_failure
         or legacy_method_security_configuration
         or repository_rest_signature_failure
         or spring_data_find_one_id_failure
         or removed_boot_2_api_failure
-        or spring_data_list_query_failure
         or spring_data_get_by_id_ambiguity
-        or legacy_mockito_null_matcher_failure
         or conflicting_explicit_mockito_failure
         or removed_security_adapter_failure
-        or disallowed_circular_reference_failure
         or removed_boot_test_annotations
         or removed_hateoas_api
         or missing_swagger_3_annotations
@@ -2055,7 +1751,6 @@ def springdoc_repair_applicable(repository: Path, failure: VerificationResult) -
             _PRIVATE_BEAN_METHOD_FAILURE in diagnostic
             and "must not be private or final" in diagnostic
         )
-        or _H2_MISSING_COMMENT_ID in diagnostic
         or _BROKEN_FASTJSON2_CACHE_CONFIG in diagnostic
     )
 
@@ -2091,14 +1786,7 @@ class DeterministicMigrationRepairer:
             _BOOT_UPGRADE_RECIPE.fullmatch(step.recipe)
         ) and configure_boot_validation_starter(repository, failure)
         maven_wrapper_repaired = upgrade_maven_wrapper(repository, failure)
-        boot_property_repaired = align_spring_boot_32_property(
-            repository, step, failure
-        )
-        encoder_repairs = (
-            make_password_encoder_bean_independent(repository, failure)
-            if step.recipe == _BOOT_26_RECIPE
-            else ()
-        )
+        boot_property_repaired = align_spring_boot_32_property(repository, step, failure)
         request_matcher_repairs = (
             use_explicit_ant_path_request_matchers(repository, failure)
             if step.recipe == _SPRING_SECURITY_58_RECIPE
@@ -2121,9 +1809,7 @@ class DeterministicMigrationRepairer:
         )
         spring_data_find_one_repairs = replace_spring_data_find_one_by_id(repository, failure)
         removed_boot_2_api_repairs = replace_removed_boot_2_apis(repository, failure)
-        spring_data_list_query_repairs = make_spring_data_list_query_explicit(repository, failure)
         get_by_id_repairs = disambiguate_custom_repository_get_by_id(repository, failure)
-        mockito_repairs = allow_null_in_legacy_mockito_string_matchers(repository, failure)
         mockito_dependency_repairs = remove_conflicting_explicit_mockito(repository, failure)
         boot_test_annotation_repairs = migrate_removed_boot_test_annotations(repository, failure)
         hateoas_repairs = migrate_removed_hateoas_apis(repository, failure)
@@ -2145,13 +1831,7 @@ class DeterministicMigrationRepairer:
             if _uses_boot3_security_repairs(step)
             else ()
         )
-        circular_reference_repairs = (
-            allow_circular_references_for_legacy_application(repository, failure)
-            if step.recipe == _BOOT_26_RECIPE
-            else ()
-        )
         bean_method_repairs = make_bean_methods_non_private(repository, failure)
-        h2_seed_repairs = add_missing_h2_seed_ids(repository, failure)
         fastjson_repairs = restore_fastjson1_cache_configuration(repository, failure)
         milton_repairs = upgrade_milton_for_jakarta_servlet(repository, failure)
         if not (
@@ -2162,20 +1842,16 @@ class DeterministicMigrationRepairer:
             or validation_repaired
             or maven_wrapper_repaired
             or boot_property_repaired
-            or encoder_repairs
             or request_matcher_repairs
             or method_security_repairs
             or springfox_repairs
             or repository_rest_repairs
             or spring_data_find_one_repairs
             or removed_boot_2_api_repairs
-            or spring_data_list_query_repairs
             or get_by_id_repairs
-            or mockito_repairs
             or mockito_dependency_repairs
             or security_adapter_repairs
             or security_authentication_repairs
-            or circular_reference_repairs
             or boot_test_annotation_repairs
             or hateoas_repairs
             or swagger_3_dependency_repairs
@@ -2183,7 +1859,6 @@ class DeterministicMigrationRepairer:
             or hibernate4_integration_repairs
             or hibernate6_api_repairs
             or bean_method_repairs
-            or h2_seed_repairs
             or fastjson_repairs
             or milton_repairs
         ):
@@ -2192,8 +1867,11 @@ class DeterministicMigrationRepairer:
                 from refinery_ai.discovery import discover
 
                 if (discover(repository).spring_boot_version or "").startswith("3."):
-                    return _result(1, "Boot 3 requires a compatible Springdoc 2/Jakarta Swagger "
-                                   "stack; generate a new documentation migration plan")
+                    return _result(
+                        1,
+                        "Boot 3 requires a compatible Springdoc 2/Jakarta Swagger "
+                        "stack; generate a new documentation migration plan",
+                    )
             return _result(1, "No deterministic migration repair matched the failure")
         if validation_repaired:
             return _result(
@@ -2211,18 +1889,9 @@ class DeterministicMigrationRepairer:
         if boot_property_repaired:
             return _result(
                 0,
-                stdout=(
-                    "Aligned a custom spring-boot.version property with the Boot 3.2 target"
-                ),
+                stdout=("Aligned a custom spring-boot.version property with the Boot 3.2 target"),
             )
-        if encoder_repairs:
-            return _result(
-                0,
-                stdout=(
-                    "Made the BCrypt password-encoder bean independent of its security "
-                    f"configuration: {', '.join(encoder_repairs)}"
-                ),
-            )
+
         if request_matcher_repairs:
             return _result(
                 0,
@@ -2281,14 +1950,7 @@ class DeterministicMigrationRepairer:
                     f"{', '.join(removed_boot_2_api_repairs)}"
                 ),
             )
-        if spring_data_list_query_repairs:
-            return _result(
-                0,
-                stdout=(
-                    "Made the Spring Data list-valued derived query operator explicit: "
-                    f"{', '.join(spring_data_list_query_repairs)}"
-                ),
-            )
+
         if get_by_id_repairs:
             return _result(
                 0,
@@ -2297,14 +1959,7 @@ class DeterministicMigrationRepairer:
                     f"{', '.join(get_by_id_repairs)}"
                 ),
             )
-        if mockito_repairs:
-            return _result(
-                0,
-                stdout=(
-                    "Preserved legacy Mockito null string matching in failing tests: "
-                    f"{', '.join(mockito_repairs)}"
-                ),
-            )
+
         if mockito_dependency_repairs:
             return _result(
                 0,
@@ -2329,14 +1984,7 @@ class DeterministicMigrationRepairer:
                     f"{', '.join(security_authentication_repairs)}"
                 ),
             )
-        if circular_reference_repairs:
-            return _result(
-                0,
-                stdout=(
-                    "Enabled circular references for the legacy application bean graph: "
-                    f"{', '.join(circular_reference_repairs)}"
-                ),
-            )
+
         if boot_test_annotation_repairs:
             return _result(
                 0,
@@ -2390,8 +2038,7 @@ class DeterministicMigrationRepairer:
                 0,
                 stdout=(f"Made Spring @Bean methods non-private: {', '.join(bean_method_repairs)}"),
             )
-        if h2_seed_repairs:
-            return _result(0, stdout=f"Added explicit H2 seed IDs: {', '.join(h2_seed_repairs)}")
+
         if fastjson_repairs:
             return _result(
                 0,

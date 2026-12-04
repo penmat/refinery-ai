@@ -9,6 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
 
+from refinery_ai.migration_contracts import MigrationGap
 from refinery_ai.models import (
     CodingAgentPermissions,
     MigrationRun,
@@ -141,6 +142,11 @@ class MigrationExecutionState(BaseModel):
     stage_index: int = 0
     attempt: int = 0
     pending: bool = False
+    pending_execution: VerificationResult | None = None
+    pending_retry_recipe: bool = False
+    model_applied: bool = False
+    retry_recipe: bool = False
+    execution_gaps: list[MigrationGap] = Field(default_factory=list)
     outcome: str | None = None
     failure_reason: str = ""
     failure_message: str = ""

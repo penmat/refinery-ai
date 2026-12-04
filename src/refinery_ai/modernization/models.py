@@ -17,6 +17,8 @@ from pydantic import (
     model_validator,
 )
 
+from refinery_ai.migration_contracts import MigrationContract
+
 ObjectiveCategory = Literal["compatibility", "dependency", "source", "security"]
 
 
@@ -76,6 +78,7 @@ class TargetSelection(Contract):
 
 
 class TransformationSpec(Contract):
+    migration_contract: MigrationContract | None = None
     documentation: dict[str, Any] | None = None
     recipe_lock: dict[str, Any] | None = None
     recipe: str
@@ -86,6 +89,8 @@ class TransformationSpec(Contract):
     @model_serializer(mode="wrap")
     def legacy_serialization(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         result: dict[str, Any] = handler(self)
+        if self.migration_contract is None:
+            result.pop("migration_contract", None)
         if self.documentation is None:
             result.pop("documentation", None)
         if self.recipe_lock is None:

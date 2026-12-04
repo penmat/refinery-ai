@@ -5,6 +5,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from refinery_ai.documentation_support import DocumentationPlan, SourceEdit, convert_source
+from refinery_ai.migration_contracts import MigrationCapabilityError
+from refinery_ai.migration_sources import validate_source_paths
 from refinery_ai.models import Dependency
 from refinery_ai.modernization.evidence import ProjectEvidence
 from refinery_ai.modernization.models import TransformationSpec
@@ -19,6 +21,7 @@ def plan_documentation_upgrade(
     versions: VersionCandidateProvider,
 ) -> TransformationSpec | None:
     del catalog
+    validate_source_paths(evidence.snapshot.repository)
     dependencies = evidence.snapshot.dependencies
     uses_fox = any(d.group == "io.springfox" for d in dependencies)
     docs = [d for d in dependencies if d.group == "org.springdoc"]
@@ -54,12 +57,17 @@ def plan_documentation_upgrade(
                 for d in docs
             )
         ):
-            raise ValueError("Existing Springdoc 2 stack lacks verified target compatibility")
+            raise MigrationCapabilityError(
+                "api-documentation",
+                "Existing Springdoc 2 stack lacks verified target compatibility",
+            )
         return None
     if not target_boot.startswith("3."):
         return None
     if not re.fullmatch(r"3\.5\.\d+", target_boot):
-        raise ValueError("No verified documentation compatibility mapping for target Boot")
+        raise MigrationCapabilityError(
+            "api-documentation", "No verified documentation compatibility mapping for target Boot"
+        )
     if evidence.snapshot.build_system.value != "maven" or evidence.snapshot.build_files != [
         Path("pom.xml")
     ]:
@@ -69,9 +77,13 @@ def plan_documentation_upgrade(
     if pom.findall(".//{*}modules") or pom.findall(".//{*}profiles"):
         raise ValueError("Ambiguous documentation module/profile ownership")
     if any("webflux" in d.artifact for d in dependencies):
-        raise ValueError("WebFlux documentation migration is not supported")
+        raise MigrationCapabilityError(
+            "api-documentation", "WebFlux documentation migration is not supported"
+        )
     if legacy and (uses_fox or any(d.artifact != "springdoc-openapi-ui" for d in legacy)):
-        raise ValueError("Mixed or unsupported Springdoc dependencies")
+        raise MigrationCapabilityError(
+            "api-documentation", "Mixed or unsupported Springdoc dependencies"
+        )
     direct = {
         (d.findtext("{*}groupId"), d.findtext("{*}artifactId"))
         for d in pom.findall("./{*}dependencies/{*}dependency")
@@ -107,7 +119,12 @@ def plan_documentation_upgrade(
             marker in before
             for marker in ("springfox.", "org.springdoc.", "io.swagger.annotations.")
         ):
-            after = convert_source(before, version=2)
+            try:
+                after = convert_source(before, version=2)
+            except ValueError as error:
+                raise MigrationCapabilityError(
+                    "api-documentation", str(error), (path.relative_to(root).as_posix(),)
+                ) from error
             if after != before:
                 edits.append(
                     SourceEdit(
