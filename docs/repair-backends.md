@@ -112,6 +112,27 @@ still apply.
 An attempt fails, and its partial source edits are reverted, on any of: nonzero exit, missing
 executable, timeout, unexpected staging or commits, or no source changes.
 
+### CodeGraph evidence
+
+When the CodeGraph CLI is installed, Refinery refreshes the index in the candidate migration
+worktree before each AI repair attempt. It adds bounded caller and callee evidence for symbols
+from the failure diagnostics. The internal backend can query CodeGraph over MCP during the
+attempt. Its existing editable file scope still applies.
+
+External backends receive the same initial evidence. For interactive graph queries, configure
+CodeGraph MCP in the agent's own settings. Give its local stdio server the
+`CODEGRAPH_MCP_TOOLS=explore,callers,callees` environment setting to expose both directions,
+and allow the MCP tools under the agent's normal permission rules. The local server command is
+
+```bash
+codegraph serve --mcp
+```
+
+See [CodeGraph agent setup](https://github.com/colbymchenry/codegraph#supported-ai-agents)
+for the configuration for your agent. If CodeGraph only lists `codegraph_explore`, use it for
+call-path questions. Repairs continue with available diagnostics when CodeGraph cannot
+provide evidence.
+
 ## Acceptance
 
 Refinery verifies each candidate independently and reverts it unless verification improves. It

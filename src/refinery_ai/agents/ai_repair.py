@@ -5,20 +5,26 @@ from __future__ import annotations
 import re
 import subprocess
 import xml.etree.ElementTree as ET
+from functools import partial
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from threading import Lock
+from typing import Any, Literal
 from urllib.parse import urlparse
 
+from anyio.from_thread import start_blocking_portal
 from langchain.agents import create_agent
 from langchain.agents.structured_output import ToolStrategy
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage
+from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field, SecretStr
 
+from refinery_ai.agents.repair_codegraph import graph_prompt_context
 from refinery_ai.build_tools import maven_command_prefix
 from refinery_ai.config import Settings
+from refinery_ai.context_graph.providers.codegraph_mcp import open_codegraph
 from refinery_ai.migrations.deterministic_repair import springdoc_repair_files
 from refinery_ai.migrations.process_safety import ownership_active, run_owned
 from refinery_ai.migrations.repair import repair_result
@@ -104,10 +110,7 @@ class AiRepairAgent:
             + "\n".join(context)
         )
         try:
-            result = self.agent.invoke(
-                {"messages": [{"role": "user", "content": prompt}]},
-                config={"metadata": {"refinery.phase": "repair"}},
-            )
+            result = self._invoke_with_codegraph(repository, failure, prompt)
             proposal = RepairEditProposal.model_validate(result["structured_response"])
             record_llm_usage(
                 _usage_from_messages(result.get("messages")),
@@ -162,6 +165,60 @@ class AiRepairAgent:
             self._dependency_feedback.append(dependency_error)
             return repair_result(1, dependency_error)
         return repair_result(0, stdout=proposal.summary)
+
+    def _invoke_with_codegraph(
+        self, repository: Path, failure: VerificationResult, prompt: str
+    ) -> dict[str, Any]:
+        with (
+            start_blocking_portal() as portal,
+            portal.wrap_async_context_manager(open_codegraph(repository, self.settings)) as graph,
+        ):
+            agent = self.agent
+            if graph is not None:
+                prompt += portal.call(
+                    partial(
+                        graph_prompt_context,
+                        graph,
+                        failure,
+                        limit=self.settings.max_output_characters,
+                    )
+                )
+                prompt += (
+                    "\nUse the CodeGraph caller and callee tools for follow-up questions "
+                    "about symbols. Treat graph results as structural evidence."
+                )
+                remaining = 6
+                budget_lock = Lock()
+
+                def query(direction: Literal["callers", "callees"], symbol: str) -> str:
+                    nonlocal remaining
+                    with budget_lock:
+                        if remaining == 0:
+                            return "CodeGraph lookup budget exhausted."
+                        remaining -= 1
+                    return portal.call(graph.query, direction, symbol) or "No graph evidence found."
+
+                @tool
+                def codegraph_callers(symbol: str) -> str:
+                    """Find call sites for a symbol in the migration worktree."""
+                    return query("callers", symbol)
+
+                @tool
+                def codegraph_callees(symbol: str) -> str:
+                    """Find symbols called by a symbol in the migration worktree."""
+                    return query("callees", symbol)
+
+                agent = create_agent(
+                    self.model,
+                    tools=[codegraph_callers, codegraph_callees],
+                    system_prompt=REPAIR_SYSTEM_PROMPT,
+                    response_format=ToolStrategy(RepairEditProposal),
+                    name="refinery-repair",
+                )
+            return agent.invoke(
+                {"messages": [{"role": "user", "content": prompt}]},
+                config={"metadata": {"refinery.phase": "repair"}},
+            )
 
     def accept_last(self) -> None:
         """Keep the most recent proposal after verification shows improvement."""

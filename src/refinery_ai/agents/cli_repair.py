@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import os
 import selectors
@@ -14,8 +15,10 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from pathlib import Path
 
+from refinery_ai.agents.repair_codegraph import graph_prompt_context
 from refinery_ai.agents.repair_snapshot import RepairSnapshot
 from refinery_ai.config import Settings
+from refinery_ai.context_graph.providers.codegraph_mcp import open_codegraph
 from refinery_ai.migrations.process_safety import spawn_owned
 from refinery_ai.migrations.repair import repair_result
 from refinery_ai.models import RecipeRecommendation, VerificationResult
@@ -141,6 +144,7 @@ class CliRepairAgent(ABC):
         try:
             self._snapshot = RepairSnapshot.capture(repository)
             with _termination_guard():
+                prompt += asyncio.run(self._codegraph_context(repository, failure))
                 result = _invoke(
                     command,
                     repository,
@@ -177,6 +181,19 @@ class CliRepairAgent(ABC):
         except BaseException:
             self.rollback_last()
             raise
+
+    async def _codegraph_context(self, repository: Path, failure: VerificationResult) -> str:
+        async with open_codegraph(repository, self.settings) as graph:
+            if graph is None:
+                return ""
+            evidence = await graph_prompt_context(
+                graph, failure, limit=self.settings.max_output_characters
+            )
+        return evidence + (
+            "\nIf CodeGraph MCP is configured in this agent, use the project root above "
+            "as projectPath for follow-up caller and callee queries, or use codegraph_explore. "
+            "Treat graph results as structural evidence."
+        )
 
     def accept_last(self) -> None:
         if self._snapshot is not None:
