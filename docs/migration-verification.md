@@ -1,5 +1,24 @@
 # Independent migration verification
 
+Ordinary explicit JPA `GenerationType.IDENTITY` mappings use Refinery's normal
+baseline and migrated build/test verification; they do not require a custom
+manifest solely for generated IDs. This includes numeric IDs declared on fields,
+getters, and mapped superclasses using supported `javax.persistence` or
+`jakarta.persistence` annotations. Plans record the declarations and explain that
+existing tests do not establish independent persistence verification or identifier
+coverage. A green build does not prove every database configuration behaves the same.
+
+The classifier must understand all discovered generated-ID mappings. AUTO,
+unrecognized sequences, named/custom generators, conflicting XML/configuration,
+and ambiguous declarations retain the independent-check requirement.
+Kotlin, Groovy, and Scala sources also retain that requirement in this Java-only
+classifier, as do IDs redeclared in a subclass. Simple assigned numeric or string
+IDs may coexist with supported generated IDs; they do not use a generator.
+Existing supported legacy sequence handling is unchanged. Explicitly supplied checks
+remain required even for otherwise supported IDENTITY mappings. To benefit from
+the new classification, create a new plan; previously saved obligations remain
+immutable. No database probes, schema edits, or generated tests are introduced.
+
 Supply independent runtime or behavior checks explicitly when a migration needs more than a
 successful build. Keep probe scripts and baseline expectations outside the candidate repository.
 For example, save this as `/opt/migration-checks/checks.yaml`:

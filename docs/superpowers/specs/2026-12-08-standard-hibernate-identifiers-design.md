@@ -1,6 +1,6 @@
 # Standard Hibernate identifiers without manual verification setup
 
-Status: proposed design; the user selected the lighter approach on 2026-12-08.
+Status: approved for implementation and an isolated Petclinic retry on 2026-12-08.
 
 ## Intent and chosen approach
 

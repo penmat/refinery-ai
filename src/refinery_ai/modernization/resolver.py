@@ -330,6 +330,7 @@ def _resolve_intent_once(
                 for step in steps:
                     step.options.update(companions.options)
                 if selected_boot.startswith("3."):
+                    from refinery_ai.hibernate_identity_support import standard_identity_files
                     from refinery_ai.hibernate_sequence_support import (
                         prepare_hibernate_sequence_edits,
                     )
@@ -337,10 +338,20 @@ def _resolve_intent_once(
                     from refinery_ai.oauth2_support import prepare_oauth2_edits
 
                     migration_gaps.extend(discover_boot_gaps(evidence.snapshot, selected_boot))
+                    identity_files = standard_identity_files(root)
+                    if identity_files:
+                        limitations.append(
+                            "Standard JPA IDENTITY mappings rely on the application build and "
+                            "existing tests; no independent persistence verification or "
+                            "identifier test coverage is claimed. Declarations: "
+                            + ", ".join(identity_files)
+                        )
                     for option, prepare in (
                         ("migrateLegacyGoogleSso", prepare_oauth2_edits),
                         ("preserveLegacyHibernateSequence", prepare_hibernate_sequence_edits),
                     ):
+                        if option == "preserveLegacyHibernateSequence" and identity_files:
+                            continue
                         try:
                             if prepare(root):
                                 for step in steps:
