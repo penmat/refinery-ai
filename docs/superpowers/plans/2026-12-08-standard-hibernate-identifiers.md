@@ -32,10 +32,10 @@
 
 **Interfaces:** `standard_identity_files(root: Path) -> list[str]` returns repository-relative declarations only when the entire discovered generated-ID set is supported; otherwise an empty list. Path integrity failures raise.
 
-- [ ] Write tests using real discovery for direct/inherited/property IDs, javax/jakarta, qualified/imported names, mixed generators, alternate XML, unrelated annotations, and comment/string decoys.
-- [ ] Run tests with `PYTHONPATH=src /Users/matt/repos/refinery-ai/.venv/bin/python -m pytest tests/test_hibernate_identity_support.py --no-cov -q`; observe missing support failures.
-- [ ] Implement bounded recognition and integrate with identifier gap discovery, preserving sequence behavior and source integrity.
-- [ ] Run identity, generic capability, and sequence tests; expected all pass. Commit implementation and tests.
+- [x] Write tests using real discovery for direct/inherited/property IDs, javax/jakarta, qualified/imported names, mixed generators, alternate XML, unrelated annotations, and comment/string decoys.
+- [x] Run tests with `PYTHONPATH=src /Users/matt/repos/refinery-ai/.venv/bin/python -m pytest tests/test_hibernate_identity_support.py --no-cov -q`; observe missing support failures.
+- [x] Implement bounded recognition and integrate with identifier gap discovery, preserving sequence behavior and source integrity.
+- [x] Run identity, generic capability, and sequence tests; expected all pass. Commit implementation and tests.
 
 ### Task 2: Planning, reporting, and repair integration
 
@@ -43,9 +43,9 @@
 
 **Interfaces:** consume Task 1 classifier; add a plan limitation describing build/test-based verification, no schema change to saved contracts.
 
-- [ ] Add failing tests for plan reporting and generic security repair reached from a discovered IDENTITY contract, with failed verification and explicit-check rejection cases.
-- [ ] Integrate the limitation and document supported scope and replanning. Keep existing check binding and execution gates.
-- [ ] Run relevant tests, then full pytest, Ruff, and mypy. Expected clean results; diagnose and report failures accurately. Commit.
+- [x] Add failing tests for plan reporting and generic security repair reached from a discovered IDENTITY contract, with failed verification and explicit-check rejection cases.
+- [x] Integrate the limitation and document supported scope and replanning. Keep existing check binding and execution gates.
+- [x] Run relevant tests, then full pytest, Ruff, and mypy. Expected clean results; diagnose and report failures accurately. Commit.
 
 ### Task 3: Isolated Petclinic retry and final review
 
@@ -53,8 +53,8 @@
 
 **Interfaces:** use the new classifier and current migration runner on a fresh clone at the failed run's verified checkpoint. Recreate the failed Boot destination step with fresh classification; never edit original saved plans.
 
-- [ ] Clone Petclinic locally into a new ignored run directory, recording original/copy revisions and installed tool versions.
-- [ ] Build a fresh migration plan for the same Boot target using current classification, retaining original step options and documentation conversion inputs where valid. Record this targeted retry scope.
-- [ ] Execute with deterministic repair as in the failed run, capture logs/results/test counts, and stop/report any remaining migration blocker rather than modifying unrelated application behavior.
-- [ ] Run full-branch review using the requesting-code-review skill, resolve important findings with failing regression tests first, and verify final checks.
-- [ ] Commit the run report and leave the isolated implementation ready for integration; do not merge or publish without instruction.
+- [x] Clone Petclinic locally into a new ignored run directory, recording original/copy revisions and installed tool versions.
+- [x] Build a fresh migration plan for the same Boot target using current classification, retaining original step options and documentation conversion inputs where valid. Record this targeted retry scope.
+- [x] Execute with deterministic repair as in the failed run, capture logs/results/test counts, and stop/report any remaining migration blocker rather than modifying unrelated application behavior.
+- [x] Run full-branch review using the requesting-code-review skill, resolve important findings with failing regression tests first, and verify final checks.
+- [x] Commit the run report and leave the isolated implementation ready for integration; do not merge or publish without instruction.
