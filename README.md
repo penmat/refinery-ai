@@ -4,17 +4,15 @@
 
 # Refinery AI
 
-Refinery AI is an early-stage, safe-by-default modernization factory for Java applications. It
-discovers what a project contains, builds a local context graph, creates a typed migration plan,
-runs deterministic changes through OpenRewrite, and verifies every step with the project's own
-build. AI is used to plan and to repair steps that fail verification. The model layer is
-provider-neutral: planning, chat, and internal repair can use hosted models or open models served
-by local or remote Ollama instances.
+Refinery AI is a purpose-built software factory for modernizing Java applications. 
 
-Refinery is also **bring your own agent**. Repair can use Refinery's internal backend, which sends
-a model only a narrow set of relevant files, or a coding agent you already use: pi, OpenCode,
-Codex, or Claude Code. Whichever you choose, Refinery keeps control of verification, retry limits,
-and which changes are accepted.
+It is designed around four properties:
+
+- **Safety:** Refinery uses deterministic changes where it can, and verifies each change with your project's own build before committing it.
+
+- **Data control:** You decide where your code goes. The internal repair mechanism sends a model only the files relevant to a failure, using a local or hosted LLM of your choice. Alternatively, a coding agent such as `pi` or OpenCode can work across the whole project, and can itself be configured to use a local or hosted LLM.
+- **Visibility:** A local dashboard shows planning, migration, and verification across each iteration. A modernization assessment, which can be compared against a saved baseline, shows how much progress has been made.
+- **Observability:** OpenTelemetry, LangSmith, or both provide detail on each workflow step and model call.
 
 ## Architecture
 
