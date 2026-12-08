@@ -58,10 +58,14 @@ def discover_boot_gaps(snapshot: DiscoverySnapshot, target_boot: str) -> list[Mi
     if identifier_files and any(
         artifact in {"spring-boot-starter-data-jpa", "hibernate-core"} for _, artifact in observed
     ):
+        from refinery_ai.hibernate_identity_support import standard_identity_files
         from refinery_ai.hibernate_sequence_support import plan_hibernate_sequence_edits
 
         try:
-            supported = plan_hibernate_sequence_edits(root) is not None
+            supported = (
+                bool(standard_identity_files(root))
+                or plan_hibernate_sequence_edits(root) is not None
+            )
         except MigrationCapabilityError as error:
             gap(error.capability, error.reason, identifier_files)
             supported = True
