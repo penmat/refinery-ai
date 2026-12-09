@@ -256,7 +256,7 @@ def _routes(
             suffix = (ann.literal() if ann.argument() else ann.literal("path")) if args else ""
             # Unknown/array declarations may own the proposed alias. Refuse the
             # project instead of silently ignoring them during collision detection.
-            if suffix is None or any(c in suffix for c in "*?$"):
+            if suffix is None or "$" in suffix:
                 return {}
             short = ann.name.rsplit(".", 1)[-1]
             verb = short.removesuffix("Mapping").upper()
@@ -286,6 +286,7 @@ def _routes(
         conflict = False
         for v, route, _, _ in routes:
             pattern = re.sub(r"\\\{[^{}]+\\\}", "[^/]+", re.escape(route))
+            pattern = pattern.replace(r"\*\*", ".*").replace(r"\*", "[^/]*").replace(r"\?", "[^/]")
             if v in (verb, "*") and re.fullmatch(pattern, request):
                 conflict = True
         if conflict:
@@ -294,7 +295,7 @@ def _routes(
         if arg is None:
             continue
         value = json.loads(arg.text)
-        if value.endswith("/"):
+        if value.endswith("/") or any(c in value for c in "*?{}$"):
             continue
         edits.setdefault(path, []).append(
             (arg.start, arg.end, "{" + arg.text + ", " + json.dumps(value + "/") + "}")

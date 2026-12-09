@@ -442,3 +442,19 @@ def test_unresolved_entity_name_is_not_assumed_to_be_class_name(tmp_path):
     before = path.read_bytes()
     repair(tmp_path, "Could not interpret path expression 'receiver_fk'")
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize(
+    "pattern,should_change", [("/archive/*/name/{name}", True), ("/*/", False)]
+)
+def test_wildcard_routes_participate_in_collision_checks(tmp_path, pattern, should_change):
+    path = write(tmp_path, "Endpoint.java", CONTROLLER)
+    write(
+        tmp_path,
+        "Wildcard.java",
+        "import org.springframework.web.bind.annotation.*; "
+        '@RestController class Wildcard { @GetMapping("' + pattern + '") void handle(){} }',
+    )
+    before = path.read_bytes()
+    repair(tmp_path, "No mapping for GET /deliveries/")
+    assert (path.read_bytes() != before) is should_change
