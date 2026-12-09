@@ -1,0 +1,199 @@
+import pytest
+
+from refinery_ai.migrations.deterministic_repair import configure_boot3_test_compatibility
+from refinery_ai.models import VerificationResult
+
+
+def write(root, name, source):
+    path = root / "src/main/java" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source)
+    return path
+
+
+def repair(root, diagnostic):
+    return configure_boot3_test_compatibility(
+        root,
+        VerificationResult(
+            command=["mvn", "test"],
+            exit_code=1,
+            stdout=diagnostic,
+            duration_seconds=0,
+        ),
+    )
+
+
+def mapping(root, namespace="jakarta"):
+    prefix = f"package sample; import {namespace}.persistence.*; "
+    write(root, "Root.java", prefix + "@MappedSuperclass class Root { @Id Long key; }")
+    write(root, "Customer.java", prefix + "@Entity class Customer extends Root {}")
+    write(
+        root,
+        "Shipment.java",
+        prefix
+        + """@Entity(name="Parcel") class Shipment extends Root {
+        @ManyToOne @JoinColumn(name="receiver_fk") Customer receiver;
+        @Column(name="tracking_code") String tracking;
+    }""",
+    )
+    return write(
+        root,
+        "Storage.java",
+        prefix
+        + """class Storage {
+        @PersistenceContext EntityManager manager;
+        void purge(Long id) {
+            manager.createQuery("DELETE FROM Parcel s WHERE receiver_fk=" + id).executeUpdate();
+        manager.createNativeQuery("DELETE FROM parcels WHERE receiver_fk=" + id).executeUpdate();
+        }
+    }""",
+    )
+
+
+@pytest.mark.parametrize("namespace", ["javax", "jakarta"])
+def test_query_repair_derives_entity_alias_relationship_and_inherited_id(tmp_path, namespace):
+    path = mapping(tmp_path, namespace)
+    assert repair(tmp_path, "Could not interpret path expression 'receiver_fk'")
+    assert "DELETE FROM Parcel s WHERE s.receiver.key=" in path.read_text()
+    assert 'createNativeQuery("DELETE FROM parcels WHERE receiver_fk=' in path.read_text()
+    assert not repair(tmp_path, "Could not interpret path expression 'receiver_fk'")
+
+
+def test_basic_column_and_parameter_are_not_confused(tmp_path):
+    path = mapping(tmp_path)
+    path.write_text(
+        path.read_text().replace(
+            "DELETE FROM Parcel s WHERE receiver_fk=",
+            "SELECT s FROM Parcel s WHERE tracking_code=:tracking_code",
+        )
+    )
+    repair(tmp_path, "Could not interpret path expression 'tracking_code'")
+    assert "WHERE s.tracking=:tracking_code" in path.read_text()
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "unknown_target",
+        "ambiguous_column",
+        "custom_access",
+        "xml",
+        "fake_entity",
+        "not_entity_manager",
+        "subquery",
+        "comment",
+        "wrong_diagnostic",
+        "referenced_non_id",
+    ],
+)
+def test_query_repair_declines_unproved_semantics(tmp_path, mutation):
+    path = mapping(tmp_path)
+    entity = tmp_path / "src/main/java/Shipment.java"
+    source = entity.read_text()
+    diagnostic = "Could not interpret path expression 'receiver_fk'"
+    if mutation == "unknown_target":
+        source = source.replace("Customer receiver", "Unknown receiver")
+    elif mutation == "ambiguous_column":
+        source = source.replace(
+            "String tracking;", 'String tracking; @Column(name="receiver_fk") Long duplicate;'
+        )
+    elif mutation == "custom_access":
+        source = source.replace("@Entity(", "@Access(AccessType.PROPERTY) @Entity(")
+    elif mutation == "xml":
+        (tmp_path / "orm.xml").write_text("<entity-mappings/>")
+    elif mutation == "fake_entity":
+        source = source.replace(
+            "import jakarta.persistence.*;", "import jakarta.persistence.*; import other.Entity;"
+        )
+    elif mutation == "not_entity_manager":
+        path.write_text(path.read_text().replace("EntityManager manager", "Other manager"))
+    elif mutation == "subquery":
+        path.write_text(
+            path.read_text().replace(
+                "WHERE receiver_fk=", "WHERE key IN (SELECT key FROM Parcel WHERE receiver_fk="
+            )
+        )
+    elif mutation == "comment":
+        path.write_text(path.read_text().replace("manager.createQuery", "//manager.createQuery"))
+    elif mutation == "wrong_diagnostic":
+        diagnostic = "Could not interpret path expression 'unrelated'"
+    elif mutation == "referenced_non_id":
+        source = source.replace(
+            'name="receiver_fk"', 'name="receiver_fk", referencedColumnName="external_key"'
+        )
+    entity.write_text(source)
+    before = path.read_text()
+    repair(tmp_path, diagnostic)
+    assert path.read_text() == before
+
+
+CONTROLLER = """package web;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+@RestController @RequestMapping("/deliveries")
+class Endpoint {
+    @PreAuthorize("hasRole('ADMIN')")
+    @RequestMapping(value="", method=RequestMethod.GET, produces="application/json")
+    public Object list() { return null; }
+    @PostMapping(value="") public void create() {}
+    @GetMapping("/{key}") public void detail() {}
+}
+"""
+
+
+def test_route_repair_requires_diagnosed_path_and_keeps_policy(tmp_path):
+    path = write(tmp_path, "Endpoint.java", CONTROLLER)
+    assert repair(tmp_path, "No mapping for GET /deliveries/")
+    result = path.read_text()
+    assert 'value={"", "/"}, method=RequestMethod.GET, produces="application/json"' in result
+    assert "@PreAuthorize(\"hasRole('ADMIN')\")" in result
+    assert '@PostMapping(value="")' in result
+    assert '@GetMapping("/{key}")' in result
+    assert not repair(tmp_path, "No mapping for GET /deliveries/")
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "wrong_route",
+        "wrong_verb",
+        "status_only",
+        "custom_matcher",
+        "fake_mapping",
+        "array_prefix",
+        "duplicate_route",
+        "comment",
+    ],
+)
+def test_route_repair_declines_ambiguous_or_unrelated_requests(tmp_path, mutation):
+    path = write(tmp_path, "Endpoint.java", CONTROLLER)
+    diagnostic = "No mapping for GET /deliveries/"
+    if mutation == "wrong_route":
+        diagnostic = "No mapping for GET /unknown/"
+    if mutation == "wrong_verb":
+        diagnostic = "No mapping for DELETE /deliveries/"
+    if mutation == "status_only":
+        diagnostic = "Status expected:<200> but was:<400>"
+    if mutation == "custom_matcher":
+        write(
+            tmp_path,
+            "Config.java",
+            "class Config { void setup() { matcher.setUseTrailingSlashMatch(false); } }",
+        )
+    if mutation == "fake_mapping":
+        path.write_text(
+            CONTROLLER.replace("package web;", "package web; import fake.RequestMapping;")
+        )
+    if mutation == "array_prefix":
+        path.write_text(
+            CONTROLLER.replace(
+                '@RequestMapping("/deliveries")', '@RequestMapping({"/deliveries", "/other"})'
+            )
+        )
+    if mutation == "duplicate_route":
+        write(tmp_path, "Other.java", CONTROLLER.replace("class Endpoint", "class Other"))
+    if mutation == "comment":
+        path.write_text("/*" + CONTROLLER + "*/")
+    before = path.read_text()
+    repair(tmp_path, diagnostic)
+    assert path.read_text() == before

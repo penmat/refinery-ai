@@ -1425,10 +1425,13 @@ def configure_boot3_test_compatibility(
 ) -> tuple[str, ...]:
     """Apply narrow compatibility fixes exposed only after a Boot 3 build compiles."""
 
+    from refinery_ai.migrations.boot_semantic_repair import repair_boot_semantics
+
     diagnostic = f"{failure.stdout}\n{failure.stderr}"
-    if _BOOT3_VALIDATION_FAILURE not in diagnostic:
-        return ()
-    return _restore_readonly_required_validation(repository)
+    repairs = repair_boot_semantics(repository, diagnostic)
+    if _BOOT3_VALIDATION_FAILURE in diagnostic:
+        repairs += _restore_readonly_required_validation(repository)
+    return repairs
 
 
 def _restore_readonly_required_validation(repository: Path) -> tuple[str, ...]:
