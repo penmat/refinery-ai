@@ -1600,7 +1600,11 @@ def springdoc_repair_applicable(repository: Path, failure: VerificationResult) -
             or not _has_legacy_swagger_annotations(pom.read_text(errors="replace"))
         )
     )
-    boot3_test_failure = _BOOT3_VALIDATION_FAILURE in diagnostic
+    from refinery_ai.migrations.boot_semantic_repair import plan_boot_semantic_repairs
+
+    boot3_test_failure = _BOOT3_VALIDATION_FAILURE in diagnostic or bool(
+        plan_boot_semantic_repairs(repository, diagnostic)
+    )
     invalid_info_constructor = _INVALID_INFO_CONSTRUCTOR in diagnostic and any(
         "return new Info(" in path.read_text(errors="replace")
         for path in repository.rglob("*.java")

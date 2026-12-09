@@ -197,3 +197,129 @@ def test_route_repair_declines_ambiguous_or_unrelated_requests(tmp_path, mutatio
     before = path.read_text()
     repair(tmp_path, diagnostic)
     assert path.read_text() == before
+
+
+def test_runner_recognizes_source_supported_repairs_without_mutating(tmp_path):
+    from refinery_ai.migrations.deterministic_repair import springdoc_repair_applicable
+
+    path = mapping(tmp_path)
+    before = path.read_bytes()
+    failure = VerificationResult(
+        command=["test"],
+        exit_code=1,
+        duration_seconds=0,
+        stdout="Could not interpret path expression 'receiver_fk'",
+    )
+    assert springdoc_repair_applicable(tmp_path, failure)
+    assert path.read_bytes() == before
+
+
+def bulk_delete(root):
+    path = mapping(root)
+    base = root / "src/main/java/Root.java"
+    base.write_text(
+        base.read_text().replace(
+            "@Id Long key;", "@Id Long key; public Long getKey() { return this.key; }"
+        )
+    )
+    path.write_text("""package sample; import jakarta.persistence.*;
+    class Storage { @PersistenceContext EntityManager manager;
+      public void purge(Customer receiver) {
+        manager.remove(manager.contains(receiver) ? receiver : manager.merge(receiver));
+        Long key = receiver.getKey();
+        manager.createQuery("DELETE FROM Parcel p WHERE p.receiver.key=" + key).executeUpdate();
+        manager.createQuery("DELETE FROM Customer c WHERE key=" + key).executeUpdate();
+      }
+    }""")
+    return path
+
+
+TRANSIENT = (
+    "TransientObjectException: persistent instance references an unsaved transient "
+    "instance of 'sample.Customer'"
+)
+
+
+def test_redundant_entity_remove_is_replaced_by_identity_scoped_eviction(tmp_path):
+    path = bulk_delete(tmp_path)
+    assert repair(tmp_path, TRANSIENT)
+    source = path.read_text()
+    assert "manager.remove(" not in source
+    assert "manager.detach(manager.getReference(Customer.class, key));" in source
+    assert "manager.clear(" not in source
+    assert source.index("DELETE FROM Parcel") < source.index("DELETE FROM Customer")
+    assert not repair(tmp_path, TRANSIENT)
+
+
+@pytest.mark.parametrize(
+    "unsafe",
+    [
+        "cascade",
+        "callback",
+        "version",
+        "wrong_identity",
+        "no_bulk",
+        "reassigned_id",
+        "wrong_entity",
+        "computed_getter",
+    ],
+)
+def test_bulk_delete_refuses_behavior_it_cannot_preserve(tmp_path, unsafe):
+    path = bulk_delete(tmp_path)
+    entity = tmp_path / "src/main/java/Customer.java"
+    if unsafe == "cascade":
+        entity.write_text(
+            entity.read_text().replace(
+                "{}",
+                "{ @OneToMany(cascade=CascadeType.REMOVE) java.util.List<Shipment> shipments; }",
+            )
+        )
+    elif unsafe == "callback":
+        entity.write_text(entity.read_text().replace("{}", "{ @PreRemove void audit() {} }"))
+    elif unsafe == "version":
+        entity.write_text(entity.read_text().replace("{}", "{ @Version int version; }"))
+    elif unsafe == "wrong_identity":
+        path.write_text(
+            path.read_text().replace("Customer c WHERE key=", "Customer c WHERE other=")
+        )
+    elif unsafe == "no_bulk":
+        path.write_text(path.read_text().replace("DELETE FROM Customer", "SELECT c FROM Customer"))
+    elif unsafe == "reassigned_id":
+        path.write_text(
+            path.read_text().replace(
+                "key = receiver.getKey();", "key = receiver.getKey(); key = 99L;"
+            )
+        )
+    elif unsafe == "wrong_entity":
+        path.write_text(
+            path.read_text().replace("purge(Customer receiver)", "purge(Shipment receiver)")
+        )
+    elif unsafe == "computed_getter":
+        base = tmp_path / "src/main/java/Root.java"
+        base.write_text(base.read_text().replace("return this.key;", "return this.key + 1;"))
+    before = path.read_text()
+    repair(tmp_path, TRANSIENT)
+    assert path.read_text() == before
+
+
+def test_nonliteral_reference_column_cannot_be_treated_as_default(tmp_path):
+    path = mapping(tmp_path)
+    entity = tmp_path / "src/main/java/Shipment.java"
+    entity.write_text(
+        entity.read_text().replace(
+            'name="receiver_fk"', 'name="receiver_fk", referencedColumnName=EXTERNAL_COLUMN'
+        )
+    )
+    before = path.read_text()
+    repair(tmp_path, "Could not interpret path expression 'receiver_fk'")
+    assert path.read_text() == before
+
+
+def test_bulk_delete_does_not_evict_a_computed_identity(tmp_path):
+    path = bulk_delete(tmp_path)
+    path.write_text(
+        path.read_text().replace("key = receiver.getKey();", "key = receiver.getKey(); key *= 2;")
+    )
+    before = path.read_text()
+    repair(tmp_path, TRANSIENT)
+    assert path.read_text() == before

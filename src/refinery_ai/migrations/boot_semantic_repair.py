@@ -115,6 +115,10 @@ def _columns(unit: JavaType, types: dict[str, JavaType]) -> dict[str, str]:
             target = _type(owner, typename, types)
             identifier = _identifier(target, types) if target else None
             reference = joins[0].literal("referencedColumnName")
+            if joins[0].argument("referencedColumnName") and reference is None:
+                if column:
+                    candidates.setdefault(column, []).extend(["", ""])
+                continue
             if column and identifier and (reference is None or reference == identifier[1]):
                 candidates.setdefault(column, []).append(name + "." + identifier[0])
             elif column:
@@ -268,11 +272,199 @@ def _routes(
     return edits
 
 
-def repair_boot_semantics(repository: Path, diagnostic: str) -> tuple[str, ...]:
-    if "Could not interpret path expression" not in diagnostic and not re.search(
-        r"No (?:mapping for|endpoint) ", diagnostic
-    ):
-        return ()
+def _plain_deleted_type(unit: JavaType, types: dict[str, JavaType], identifier: str) -> bool:
+    """Only basic, unversioned entities without removal side effects are supported."""
+    seen = set()
+    getter = "get" + identifier[0].upper() + identifier[1:]
+    found_getter = False
+    while unit.name not in seen:
+        seen.add(unit.name)
+        allowed = {"Entity", "MappedSuperclass", "Table"}
+        if any(a.name.rsplit(".", 1)[-1] not in allowed for a in unit.annotations):
+            return False
+        for member in unit.members:
+            if any(
+                a.name.rsplit(".", 1)[-1]
+                in {
+                    "Version",
+                    "PreRemove",
+                    "PostRemove",
+                    "PreUpdate",
+                    "PostUpdate",
+                    "PrePersist",
+                    "PostPersist",
+                    "PostLoad",
+                    "ManyToOne",
+                    "OneToOne",
+                    "OneToMany",
+                    "ManyToMany",
+                    "ElementCollection",
+                    "Embedded",
+                    "EmbeddedId",
+                    "Convert",
+                    "Formula",
+                }
+                for a in member.annotations
+            ):
+                return False
+            header = "".join(t.text for t in member.header)
+            if getter + "()" in header and not found_getter:
+                if "".join(t.text for t in member.body) not in (
+                    "returnthis." + identifier + ";",
+                    "return" + identifier + ";",
+                ):
+                    return False
+                found_getter = True
+        if not unit.parent:
+            return found_getter
+        parent = _type(unit, unit.parent, types)
+        if parent is None:
+            return False
+        unit = parent
+    return False
+
+
+def _bulk_delete_edits(
+    unit: JavaType, types: dict[str, JavaType], entities: dict[str, JavaType], diagnostic: str
+) -> list[tuple[int, int, str]]:
+    targets = set(re.findall(r"unsaved transient instance of '([\w.]+)'", diagnostic))
+    if not targets:
+        return []
+    managers = {
+        m.field[1]
+        for m in unit.members
+        if m.field
+        and m.field[0] == "EntityManager"
+        and any(unit.owns("EntityManager", p) for p in ("javax.persistence", "jakarta.persistence"))
+    }
+    edits = []
+    for member in unit.members:
+        header = " ".join(t.text for t in member.header)
+        method = re.fullmatch(
+            r"(?:public |protected |private )?void \w+ \( (\w+) (\w+) \)(?: throws [\w. ]+)?",
+            header,
+        )
+        if not method or not member.body:
+            continue
+        typename, argument = method.groups()
+        target = _type(unit, typename, types)
+        if not target or target.package + "." + target.name not in targets:
+            continue
+        identity = _identifier(target, types)
+        if not identity or not _plain_deleted_type(target, types, identity[0]):
+            continue
+        body = list(member.body)
+        try:
+            first_end = next(i for i, t in enumerate(body) if t.text == ";")
+        except StopIteration:
+            continue
+        first = "".join(t.text for t in body[: first_end + 1])
+        # This redundant remove is the first statement; the explicit bulk deletion
+        # remains the final statement. Nothing is reordered across unknown effects.
+        for manager in managers:
+            for receiver in (manager, "this." + manager):
+                expected = (
+                    f"{receiver}.remove({receiver}.contains({argument})?{argument}:"
+                    f"{receiver}.merge({argument}));"
+                )
+                if first != expected:
+                    continue
+                for i, t in enumerate(body):
+                    if t.text != "createQuery" or i < 2 or i + 2 >= len(body):
+                        continue
+                    literal = body[i + 2]
+                    try:
+                        query = json.loads(literal.text)
+                    except ValueError:
+                        continue
+                    if not isinstance(query, str):
+                        continue
+                    match = re.fullmatch(
+                        r"DELETE\s+FROM\s+(\w+)\s+(\w+)\s+WHERE\s+(\w+(?:\.\w+)?)\s*=\s*",
+                        query,
+                        re.I,
+                    )
+                    if not match or entities.get(match[1]) is not target:
+                        continue
+                    if match[3] not in (identity[0], match[2] + "." + identity[0]):
+                        continue
+                    start = i - 2
+                    if start >= 2 and body[start - 1].text == ".":
+                        start -= 2
+                    call = "".join(x.text for x in body[start:])
+                    # A single local ID copied from the verified getter is supported.
+                    # Its value must not be reassigned, incremented or shadowed.
+                    pattern = (
+                        re.escape(receiver + ".createQuery(" + literal.text + "+")
+                        + r"(\w+)\)\.executeUpdate\(\);"
+                    )
+                    tail = re.fullmatch(pattern, call)
+                    if not tail:
+                        continue
+                    variable = tail[1]
+                    compact = "".join(x.text for x in body[first_end + 1 : start])
+                    getter = "get" + identity[0][0].upper() + identity[0][1:]
+                    declaration = re.search(
+                        r"(?:Integer|Long|Short|int|long|short)"
+                        + re.escape(variable + "=" + argument + "." + getter + "();"),
+                        compact,
+                    )
+                    if not declaration:
+                        continue
+                    # Work in tokens, so an ID name inside a string/other identifier
+                    # cannot be mistaken for an assignment or a local declaration.
+                    occurrences = [j for j, x in enumerate(body) if x.text == variable]
+                    writes = [
+                        j
+                        for j in occurrences
+                        if j + 1 < len(body)
+                        and body[j + 1].text
+                        in (
+                            "=",
+                            "+=",
+                            "-=",
+                            "*=",
+                            "/=",
+                            "%=",
+                            "&=",
+                            "|=",
+                            "^=",
+                            "<<=",
+                            ">>=",
+                            ">>>=",
+                            "++",
+                            "--",
+                        )
+                    ]
+                    if len(writes) != 1 or any(
+                        j and body[j - 1].text in ("++", "--") for j in occurrences
+                    ):
+                        continue
+                    if any(
+                        x.text == manager and j + 1 < len(body) and body[j + 1].text == "="
+                        for j, x in enumerate(body)
+                    ):
+                        continue
+                    edits.extend(
+                        [
+                            (body[0].start, body[first_end].end, ""),
+                            (
+                                body[-1].end,
+                                body[-1].end,
+                                f"\n        {receiver}.detach("
+                                f"{receiver}.getReference({typename}.class, {variable}));",
+                            ),
+                        ]
+                    )
+    return edits
+
+
+def plan_boot_semantic_repairs(repository: Path, diagnostic: str) -> dict[Path, str]:
+    if (
+        "Could not interpret path expression" not in diagnostic
+        and "unsaved transient instance of" not in diagnostic
+    ) and not re.search(r"No (?:mapping for|endpoint) ", diagnostic):
+        return {}
     paths = source_paths(repository)
     sources = {
         p: p.read_text()
@@ -312,7 +504,8 @@ def repair_boot_semantics(repository: Path, diagnostic: str) -> tuple[str, ...]:
     if not xml:
         for path, unit in units.items():
             edits.setdefault(path, []).extend(_query_edits(unit, types, entities, diagnostic))
-    results = []
+            edits[path].extend(_bulk_delete_edits(unit, types, entities, diagnostic))
+    results: dict[Path, str] = {}
     for path, changes in edits.items():
         if not changes:
             continue
@@ -320,8 +513,14 @@ def repair_boot_semantics(repository: Path, diagnostic: str) -> tuple[str, ...]:
         for start, end, replacement in sorted(set(changes), reverse=True):
             source = source[:start] + replacement + source[end:]
         if source != sources[path]:
-            path.write_text(source)
-            results.append(
-                "Preserved source-mapped Boot 3 behavior: " + str(path.relative_to(repository))
-            )
-    return tuple(results)
+            results[path] = source
+    return results
+
+
+def repair_boot_semantics(repository: Path, diagnostic: str) -> tuple[str, ...]:
+    edits = plan_boot_semantic_repairs(repository, diagnostic)
+    for path, source in edits.items():
+        path.write_text(source)
+    return tuple(
+        "Preserved source-mapped Boot 3 behavior: " + str(p.relative_to(repository)) for p in edits
+    )
