@@ -16,21 +16,21 @@ Annotation/import shadowing; ambiguous entity/column ownership; native SQL and s
 ### Task 1: Source-derived query and route repairs
 **Files:** new migrations/java_source.py, migrations/boot_semantic_repair.py, tests/test_boot_semantic_repair.py; modify migrations/deterministic_repair.py.
 **Interfaces:** repair_boot_semantics(repository: Path, diagnostic: str) -> tuple[str, ...], returning descriptions after bounded edits.
-- [ ] Add failing renamed-domain fixtures for mapped JPQL and diagnosed MVC routes plus refusal cases (native SQL, absent/ambiguous mappings, custom path matching, shadowed imports).
-- [ ] Run focused pytest; confirm positive behavior fails while refusals pass.
-- [ ] Implement source analysis and integrate with existing Boot repair dispatch.
-- [ ] Run focused tests and existing generic/AI repair tests; commit.
+- [x] Add failing renamed-domain fixtures for mapped JPQL and diagnosed MVC routes plus refusal cases (native SQL, absent/ambiguous mappings, custom path matching, shadowed imports).
+- [x] Run focused pytest; confirm positive behavior fails while refusals pass.
+- [x] Implement source analysis and integrate with existing Boot repair dispatch.
+- [x] Run focused tests and existing generic/AI repair tests; commit.
 
 ### Task 2: Real replay and remaining preservation regressions
 **Files:** tests/test_boot_semantic_repair.py, repair modules as needed, docs/superpowers/reports/2026-12-09-generic-boot-regressions.md.
 **Interfaces:** current MigrationRunner with fresh contract and deterministic repair; isolated historical source copy.
-- [ ] Retry the same Boot 3.5.16 step from verified Java21/Boot2.7.18 checkpoint, using final committed code.
-- [ ] Reproduce any remaining failure with a generic failing test, then fix only source-supported semantics and rerun.
-- [ ] Require 171 original tests plus 7 existing DTO/deletion preservation tests; record no skipped original tests and unchanged original checkout.
+- [x] Retry the same Boot 3.5.16 step from verified Java21/Boot2.7.18 checkpoint, using final committed code.
+- [x] Reproduce any remaining failure with a generic failing test, then fix only source-supported semantics and rerun.
+- [x] Require 171 original tests plus 7 existing DTO/deletion preservation tests; record no skipped original tests and unchanged original checkout.
 
 ### Task 3: Final verification and review
 **Files:** report, plan and scope documentation.
 **Interfaces:** unchanged production runner; final reviewer consumes full branch diff and evidence.
-- [ ] Run full pytest, Ruff and mypy; inspect results.
-- [ ] Request one independent whole-branch review; regression-test important findings and run final checks.
-- [ ] Commit report and leave managed worktree ready without merging/publishing.
+- [x] Run full pytest, Ruff and mypy; inspect results.
+- [x] Request one independent whole-branch review; regression-test important findings and run final checks.
+- [x] Commit report and leave managed worktree ready without merging/publishing.
