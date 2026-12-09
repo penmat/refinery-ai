@@ -183,10 +183,18 @@ def parse_type(source: str) -> JavaType | None:
             while index < end and items[index].text == "@":
                 ann, index = annotation(items, index)
                 anns.append(ann)
-            head = index
+            header_tokens: list[Token] = []
             while index < end and items[index].text not in (";", "{"):
+                if items[index].text == "@":
+                    ann, index = annotation(items, index)
+                    anns.append(ann)
+                    continue
                 if items[index].text == "(":
-                    index = closing(items, index)
+                    last = closing(items, index)
+                    header_tokens.extend(items[index : last + 1])
+                    index = last + 1
+                    continue
+                header_tokens.append(items[index])
                 index += 1
             if index == end:
                 return None
@@ -196,9 +204,7 @@ def parse_type(source: str) -> JavaType | None:
                 stop = closing(items, index)
                 body = tuple(items[index + 1 : stop])
             members.append(
-                Member(
-                    tuple(anns), tuple(items[head:index]), body, items[start].start, items[stop].end
-                )
+                Member(tuple(anns), tuple(header_tokens), body, items[start].start, items[stop].end)
             )
             index = stop + 1
         package = re.search(r"\bpackage\s+([\w.]+)\s*;", code_only(source))

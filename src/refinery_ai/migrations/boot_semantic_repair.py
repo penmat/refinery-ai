@@ -88,6 +88,8 @@ def _identifier(unit: JavaType, types: dict[str, JavaType]) -> tuple[str, str] |
     column = _annotations(u, m.annotations, "Column")
     if len(column) > 1:
         return None
+    if column and column[0].argument("name") and column[0].literal("name") is None:
+        return None
     return m.field[1], (column[0].literal("name") if column else None) or m.field[1]
 
 
@@ -151,8 +153,12 @@ def _query_edits(
             if i and body[i - 1].text == "." and (i < 2 or body[i - 2].text != "this"):
                 continue
             # A parameter/local with the same name makes unqualified receiver ownership unclear.
-            if not (i >= 2 and body[i - 2].text == "this") and any(
-                t.text == name for t in member.header
+            if not (i >= 2 and body[i - 2].text == "this") and (
+                any(t.text == name for t in member.header)
+                or any(
+                    t.text == name and (j + 1 == len(body) or body[j + 1].text != ".")
+                    for j, t in enumerate(body)
+                )
             ):
                 continue
             if any(
@@ -199,15 +205,14 @@ def _routes(
 ) -> dict[Path, list[tuple[int, int, str]]]:
     if custom:
         return {}
+    # Consume the complete request token; a dot is part of a URL, not a delimiter.
     reported = set(
         re.findall(
-            r"No (?:mapping for|endpoint) (GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) "
-            r"(/[^\s.]+/?)[.\s]?",
+            r"No mapping for (GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) (/[^\s\"'<>]+)(?=\s|$)",
             diagnostic,
         )
     )
-    # Candidates include already-present routes to avoid introducing duplicate handlers.
-    candidates: dict[tuple[str, str], list[tuple[Path, Annotation, Token]]] = {}
+    routes: list[tuple[str, str, Path, Token | None]] = []
     for path, unit in units.items():
         if not _spring(unit, unit.annotations, "RestController") and not any(
             a.name.rsplit(".", 1)[-1] == "Controller"
@@ -216,11 +221,17 @@ def _routes(
         ):
             continue
         prefixes = _spring(unit, unit.annotations, "RequestMapping")
-        if len(prefixes) != 1:
-            continue
-        prefix = prefixes[0].literal() if prefixes[0].argument() else prefixes[0].literal("path")
-        if prefix is None or any(c in prefix for c in "{}*?$"):
-            continue
+        if len(prefixes) > 1:
+            return {}
+        prefix = ""
+        if prefixes:
+            ann = prefixes[0]
+            args = ann.argument() or ann.argument("path")
+            if args:
+                value = ann.literal() if ann.argument() else ann.literal("path")
+                if value is None or any(c in value for c in "{}*?$"):
+                    return {}
+                prefix = value
         for member in unit.members:
             mappings = [
                 a
@@ -236,33 +247,52 @@ def _routes(
                 }
                 and unit.owns(a.name, _SPRING)
             ]
-            if len(mappings) != 1:
+            if len(mappings) > 1:
+                return {}
+            if not mappings:
                 continue
             ann = mappings[0]
             args = ann.argument() or ann.argument("path")
-            suffix = ann.literal() if ann.argument() else ann.literal("path")
-            if suffix is None or len(args) != 1 or any(c in suffix for c in "{}*?$"):
-                continue
+            suffix = (ann.literal() if ann.argument() else ann.literal("path")) if args else ""
+            # Unknown/array declarations may own the proposed alias. Refuse the
+            # project instead of silently ignoring them during collision detection.
+            if suffix is None or any(c in suffix for c in "*?$"):
+                return {}
             short = ann.name.rsplit(".", 1)[-1]
+            verb = short.removesuffix("Mapping").upper()
             if short == "RequestMapping":
-                verb = "".join(t.text for t in ann.argument("method"))
-                if not re.fullmatch(
-                    r"RequestMethod\.(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)", verb
-                ) or not unit.owns("RequestMethod", _SPRING):
-                    continue
-                verb = verb.split(".")[1]
-            else:
-                verb = short.removesuffix("Mapping").upper()
-            route = "/" + "/".join(p.strip("/") for p in (prefix, suffix) if p.strip("/"))
-            candidates.setdefault((verb, route), []).append((path, ann, args[0]))
+                expression = "".join(t.text for t in ann.argument("method"))
+                if not expression:
+                    verb = "*"
+                elif re.fullmatch(
+                    r"RequestMethod\.(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)", expression
+                ) and unit.owns("RequestMethod", _SPRING):
+                    verb = expression.split(".")[1]
+                else:
+                    return {}
+            route = "/" + prefix.lstrip("/")
+            if suffix:
+                route = route.rstrip("/") + "/" + suffix.lstrip("/")
+            routes.append((verb, route, path, args[0] if len(args) == 1 else None))
     edits: dict[Path, list[tuple[int, int, str]]] = {}
     for verb, request in reported:
         if not request.endswith("/"):
             continue
-        matches = candidates.get((verb, request.rstrip("/")), [])
+        matches = [(path, arg) for v, r, path, arg in routes if v == verb and r == request[:-1]]
         if len(matches) != 1:
             continue
-        path, ann, arg = matches[0]
+        # Include method-only controllers and parameterized handlers in collision
+        # detection, even though only literal single paths can be rewritten.
+        conflict = False
+        for v, route, _, _ in routes:
+            pattern = re.sub(r"\\\{[^{}]+\\\}", "[^/]+", re.escape(route))
+            if v in (verb, "*") and re.fullmatch(pattern, request):
+                conflict = True
+        if conflict:
+            continue
+        path, arg = matches[0]
+        if arg is None:
+            continue
         value = json.loads(arg.text)
         if value.endswith("/"):
             continue
@@ -274,6 +304,8 @@ def _routes(
 
 def _plain_deleted_type(unit: JavaType, types: dict[str, JavaType], identifier: str) -> bool:
     """Only basic, unversioned entities without removal side effects are supported."""
+    if any(other.parent == unit.name for other in types.values()):
+        return False
     seen = set()
     getter = "get" + identifier[0].upper() + identifier[1:]
     found_getter = False
@@ -354,6 +386,16 @@ def _bulk_delete_edits(
         if not identity or not _plain_deleted_type(target, types, identity[0]):
             continue
         body = list(member.body)
+        if any(
+            t.text in {"return", "throw", "break", "continue", "try", "catch", "finally"}
+            for t in body
+        ):
+            continue
+        if any(
+            t.text == argument and j + 1 < len(body) and body[j + 1].text == "="
+            for j, t in enumerate(body)
+        ):
+            continue
         try:
             first_end = next(i for i, t in enumerate(body) if t.text == ";")
         except StopIteration:
@@ -391,6 +433,11 @@ def _bulk_delete_edits(
                     start = i - 2
                     if start >= 2 and body[start - 1].text == ".":
                         start -= 2
+                    if start and body[start - 1].text not in (";", "}"):
+                        continue
+                    # Require the final deletion to be an unconditional top-level statement.
+                    if sum((t.text == "{") - (t.text == "}") for t in body[:start]) != 0:
+                        continue
                     call = "".join(x.text for x in body[start:])
                     # A single local ID copied from the verified getter is supported.
                     # Its value must not be reassigned, incremented or shadowed.
@@ -402,14 +449,17 @@ def _bulk_delete_edits(
                     if not tail:
                         continue
                     variable = tail[1]
-                    compact = "".join(x.text for x in body[first_end + 1 : start])
                     getter = "get" + identity[0][0].upper() + identity[0][1:]
-                    declaration = re.search(
-                        r"(?:Integer|Long|Short|int|long|short)"
-                        + re.escape(variable + "=" + argument + "." + getter + "();"),
-                        compact,
-                    )
-                    if not declaration:
+                    words = [t.text for t in body]
+                    expected_rhs = [variable, "=", argument, ".", getter, "(", ")", ";"]
+                    assignments = [
+                        j
+                        for j in range(first_end + 2, start)
+                        if words[j : j + 8] == expected_rhs
+                        and words[j - 1] in {"Integer", "Long", "Short", "int", "long", "short"}
+                        and (j < 2 or words[j - 2] in {";", "}"})
+                    ]
+                    if len(assignments) != 1:
                         continue
                     # Work in tokens, so an ID name inside a string/other identifier
                     # cannot be mistaken for an assignment or a local declaration.
@@ -473,8 +523,11 @@ def plan_boot_semantic_repairs(repository: Path, diagnostic: str) -> dict[Path, 
     }
     units = {p: u for p, s in sources.items() if (u := parse_type(s)) is not None}
     local: dict[str, set[str]] = {}
-    for u in units.values():
-        local.setdefault(u.package, set()).add(u.name)
+    for source in sources.values():
+        masked = code_only(source)
+        package = re.search(r"\bpackage\s+([\w.]+)\s*;", masked)
+        declared_names = re.findall(r"\b(?:class|interface|enum|record)\s+(\w+)", masked)
+        local.setdefault(package[1] if package else "", set()).update(declared_names)
     for u in units.values():
         u.local_types = local[u.package]
     counts = Counter(u.name for u in units.values())
@@ -483,7 +536,7 @@ def plan_boot_semantic_repairs(repository: Path, diagnostic: str) -> dict[Path, 
         (a.literal("name") or u.name, u)
         for u in types.values()
         for a in u.annotations
-        if u.jpa(a, "Entity")
+        if u.jpa(a, "Entity") and (not a.argument("name") or a.literal("name") is not None)
     ]
     names = Counter(name for name, _ in entity_list)
     entities = {name: u for name, u in entity_list if names[name] == 1}
@@ -495,7 +548,7 @@ def plan_boot_semantic_repairs(repository: Path, diagnostic: str) -> dict[Path, 
     )
     custom = any(
         re.search(
-            r"\b(?:configurePathMatch|setUseTrailingSlashMatch|setPatternParser|PathMatchConfigurer)\b",
+            r"\b(?:configurePathMatch|setUseTrailingSlashMatch|setPatternParser|PathMatchConfigurer|requestMatchers|antMatchers|mvcMatchers|securityMatcher|securityMatchers|AntPathRequestMatcher|MvcRequestMatcher|RegexRequestMatcher)\b",
             code_only(s),
         )
         for s in sources.values()

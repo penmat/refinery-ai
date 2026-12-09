@@ -323,3 +323,122 @@ def test_bulk_delete_does_not_evict_a_computed_identity(tmp_path):
     before = path.read_text()
     repair(tmp_path, TRANSIENT)
     assert path.read_text() == before
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["conditional", "reassigned_argument", "string_decoy", "modifier_version", "subtype_callback"],
+)
+def test_bulk_review_refusals(tmp_path, case):
+    path = bulk_delete(tmp_path)
+    if case == "conditional":
+        path.write_text(
+            path.read_text().replace(
+                'manager.createQuery("DELETE FROM Customer',
+                'if (allowBulk()) manager.createQuery("DELETE FROM Customer',
+            )
+        )
+    elif case == "reassigned_argument":
+        path.write_text(
+            path.read_text().replace(
+                "Long key = receiver.getKey();",
+                "receiver = another(); Long key = receiver.getKey();",
+            )
+        )
+    elif case == "string_decoy":
+        path.write_text(
+            path.read_text().replace(
+                "Long key = receiver.getKey();",
+                'Long key = 99L; String trace = "Longkey=receiver.getKey();";',
+            )
+        )
+    elif case == "modifier_version":
+        entity = tmp_path / "src/main/java/Customer.java"
+        entity.write_text(entity.read_text().replace("{}", "{private @Version Long revision;}"))
+    else:
+        write(
+            tmp_path,
+            "Vip.java",
+            "package sample; import jakarta.persistence.*; "
+            "@Entity class Vip extends Customer { @PreRemove void audit() {} }",
+        )
+    before = path.read_bytes()
+    repair(tmp_path, TRANSIENT)
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("case", ["security", "dotted_request", "method_only", "array_alias"])
+def test_route_review_refusals(tmp_path, case):
+    path = write(tmp_path, "Endpoint.java", CONTROLLER)
+    diagnostic = "No mapping for GET /deliveries/"
+    if case == "security":
+        write(
+            tmp_path,
+            "Security.java",
+            """class Security { void configure() { http.authorizeHttpRequests(
+                a -> a.requestMatchers("/deliveries").hasRole("ADMIN")
+                .anyRequest().permitAll()); } }""",
+        )
+    elif case == "dotted_request":
+        diagnostic = "No mapping for GET /deliveries/.well-known"
+    elif case == "method_only":
+        write(
+            tmp_path,
+            "Other.java",
+            "import org.springframework.web.bind.annotation.*; "
+            '@RestController class Other { @GetMapping("/deliveries/") void handle(){} }',
+        )
+    else:
+        write(
+            tmp_path,
+            "Other.java",
+            "import org.springframework.web.bind.annotation.*; "
+            '@RestController class Other { @GetMapping({"/other", "/deliveries/"})'
+            " void handle(){} }",
+        )
+    before = path.read_bytes()
+    repair(tmp_path, diagnostic)
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("case", ["shadow_annotation", "loop_receiver", "constant_id_column"])
+def test_query_review_refusals(tmp_path, case):
+    path = mapping(tmp_path)
+    if case == "shadow_annotation":
+        write(
+            tmp_path,
+            "JoinColumn.java",
+            "package sample; public @interface JoinColumn { String name(); }",
+        )
+    elif case == "loop_receiver":
+        path.write_text(
+            path.read_text().replace(
+                "manager.createQuery(", "for (Other manager : managers) manager.createQuery("
+            )
+        )
+    else:
+        base = tmp_path / "src/main/java/Root.java"
+        base.write_text(
+            base.read_text().replace("@Id Long key;", "@Id @Column(name=ACTUAL_COLUMN) Long key;")
+        )
+        entity = tmp_path / "src/main/java/Shipment.java"
+        entity.write_text(
+            entity.read_text().replace(
+                'name="receiver_fk"', 'name="receiver_fk", referencedColumnName="key"'
+            )
+        )
+    before = path.read_bytes()
+    repair(tmp_path, "Could not interpret path expression 'receiver_fk'")
+    assert path.read_bytes() == before
+
+
+def test_unresolved_entity_name_is_not_assumed_to_be_class_name(tmp_path):
+    path = mapping(tmp_path)
+    path.write_text(path.read_text().replace("FROM Parcel", "FROM Shipment"))
+    entity = tmp_path / "src/main/java/Shipment.java"
+    entity.write_text(
+        entity.read_text().replace('@Entity(name="Parcel")', "@Entity(name=ENTITY_NAME)")
+    )
+    before = path.read_bytes()
+    repair(tmp_path, "Could not interpret path expression 'receiver_fk'")
+    assert path.read_bytes() == before
