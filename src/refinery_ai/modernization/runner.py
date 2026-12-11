@@ -16,12 +16,13 @@ from refinery_ai.migrations.run_store import (
     safe_owned_path,
     safe_state_root,
 )
-from refinery_ai.models import MigrationRun
+from refinery_ai.models import MigrationRun, VerificationResult
 from refinery_ai.modernization.evidence import ProjectEvidence, collect_evidence
 from refinery_ai.modernization.models import Contract, ModernizationIntentPlan, ModernizationMode
 from refinery_ai.modernization.policy import mode_policy
 from refinery_ai.modernization.progress import ModernizationProgress, ObjectiveProgress
 from refinery_ai.modernization.store import IntentPlanStore, intent_digest
+from refinery_ai.test_coverage import InitialTestCoverage, run_test_coverage, unavailable
 
 
 class ModernizationRunResult(Contract):
@@ -90,10 +91,9 @@ class ModernizationRunner:
             else collect_evidence(self.repository, mode_policy(intent.mode), self.settings)
         )
 
-    def verify_final(self, intent: ModernizationIntentPlan) -> bool:
+    def verify_final(self, intent: ModernizationIntentPlan) -> tuple[bool, InitialTestCoverage]:
         if self.verify_override:
-            return self.verify_override()
-        from refinery_ai.build_tools import build_directory
+            return self.verify_override(), unavailable("No final test coverage was recorded.")
         from refinery_ai.discovery import discover
         from refinery_ai.jdks import JdkResolver
         from refinery_ai.verification import verification_command, verify
@@ -101,13 +101,19 @@ class ModernizationRunner:
         snapshot = discover(self.repository)
         command = verification_command(snapshot)
         if command is None:
-            return False
-        return verify(
-            self.repository / build_directory(snapshot.build_files),
-            command,
-            timeout=self.settings.command_timeout_seconds,
-            environment=JdkResolver().environment(intent.requested_jdk),
-        ).green
+            return False, unavailable("No supported test command was supplied.")
+        environment = JdkResolver().environment(intent.requested_jdk)
+
+        def run(build_command: list[str]) -> VerificationResult:
+            return verify(
+                snapshot.repository,
+                build_command,
+                timeout=self.settings.command_timeout_seconds,
+                environment=environment,
+            )
+
+        result, coverage = run_test_coverage(snapshot, command, run)
+        return result.green, coverage
 
     def migrate(self, plan_id: str) -> MigrationRun:
         if self.migrate_override:

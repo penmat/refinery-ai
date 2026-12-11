@@ -38,7 +38,8 @@ def test_assessment_is_stable_and_leaves_unmeasured_categories_unscored(tmp_path
 
     assert first == second
     assert first["score"]["categories"][Category.DEPENDENCIES] is None  # type: ignore[index]
-    assert first["completeness"] == 0.4
+    # Platform, maintainability and build account for 0.40 of the 0.85 scoring weight.
+    assert first["completeness"] == 0.4706
 
 
 def test_storage_is_immutable_and_names_resolve(tmp_path: Path) -> None:

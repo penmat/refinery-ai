@@ -1382,7 +1382,7 @@ dd {
   background: #f8dcd6;
 }
 
-.initial-test-coverage {
+.test-coverage {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1412,14 +1412,14 @@ dd {
   gap: 8px 24px;
   font-weight: 600;
 }
-.initial-test-coverage p {
+.test-coverage p {
   flex-basis: 100%;
   margin: 0;
   color: #61705c;
   font-size: 11px;
   overflow-wrap: anywhere;
 }
-.progress-summary .initial-test-coverage + .scorecard {
+.progress-summary .test-coverage + .scorecard {
   margin-top: 0;
 }
 

@@ -15,21 +15,20 @@ from refinery_ai.assessment.models import (
     ToolIdentity,
 )
 
-SCORING_VERSION = "1.0"
+SCORING_VERSION = "2.0"
 CATEGORY_WEIGHTS: dict[Category, float] = {
     Category.PLATFORM: 0.15,
     Category.DEPENDENCIES: 0.15,
     Category.MAINTAINABILITY: 0.15,
     Category.RISK: 0.15,
     Category.ARCHITECTURE: 0.15,
-    Category.TESTS: 0.15,
     Category.BUILD: 0.10,
 }
 
 
 def make_profile(tools: list[ToolIdentity]) -> AssessmentProfile:
     payload = {
-        "profileId": "default-v1",
+        "profileId": "default-v2",
         "scoringVersion": SCORING_VERSION,
         "weights": {key.value: value for key, value in CATEGORY_WEIGHTS.items()},
         # Measurements belong to the assessment, not the comparison policy.
@@ -37,7 +36,7 @@ def make_profile(tools: list[ToolIdentity]) -> AssessmentProfile:
     }
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return AssessmentProfile(
-        profile_id="default-v1",
+        profile_id="default-v2",
         scoring_version=SCORING_VERSION,
         fingerprint=f"sha256:{hashlib.sha256(canonical.encode()).hexdigest()}",
         category_weights=CATEGORY_WEIGHTS,
@@ -46,7 +45,7 @@ def make_profile(tools: list[ToolIdentity]) -> AssessmentProfile:
 
 
 def score(results: dict[str, AnalyzerResult]) -> Score:
-    categories: dict[Category, float | None] = dict.fromkeys(Category)
+    categories: dict[Category, float | None] = dict.fromkeys(CATEGORY_WEIGHTS)
     deductions: list[Deduction] = []
 
     platform = results["platform"].metrics
@@ -206,25 +205,6 @@ def score(results: dict[str, AnalyzerResult]) -> Score:
                     )
                 )
         categories[Category.RISK] = risk_score
-
-        coverage = _float(sonar_metrics.get("coverage"))
-        branch_coverage = _float(sonar_metrics.get("branchCoverage"))
-        if coverage is not None:
-            test_score = (
-                coverage if branch_coverage is None else coverage * 0.6 + branch_coverage * 0.4
-            )
-            test_category_score = max(0.0, min(100.0, round(test_score, 1)))
-            categories[Category.TESTS] = test_category_score
-            points = 100.0 - test_category_score
-            if points:
-                deductions.append(
-                    Deduction(
-                        category=Category.TESTS,
-                        points=points,
-                        reason="SonarQube line and branch coverage leave executable code untested",
-                        metric="sonarqube.coverage",
-                    )
-                )
 
     build = results["build"].metrics
     build_score = 100.0

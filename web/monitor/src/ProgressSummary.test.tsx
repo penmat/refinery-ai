@@ -182,10 +182,13 @@ it("updates the summary from pending to measured coverage and keeps unavailable 
       }}
     />,
   );
-  expect(screen.getByText("Line coverage: 0%")).toBeTruthy();
-  expect(screen.getByText("Branch coverage: Unavailable")).toBeTruthy();
-  expect(screen.getByText("No measurable branches.")).toBeTruthy();
+  const initial = within(
+    screen.getByRole("group", { name: "Initial test coverage" }),
+  );
+  expect(initial.getByText("Line coverage: 0%")).toBeTruthy();
+  expect(initial.getByText("Branch coverage: Unavailable")).toBeTruthy();
+  expect(initial.getByText("No measurable branches.")).toBeTruthy();
   rerender(<ProgressSummary events={events} coverage={unavailable} />);
-  expect(screen.getByText("Line coverage: Unavailable")).toBeTruthy();
+  expect(initial.getByText("Line coverage: Unavailable")).toBeTruthy();
   expect(screen.getByText(unavailable.reason)).toBeTruthy();
 });

@@ -13,6 +13,7 @@ export interface AssessmentScore {
   overall: number | null;
   categories: Record<string, number | null>;
   deductions: { category: string; points: number; reason: string }[];
+  test_coverage?: CoverageResult | null;
 }
 
 export interface AnalysisSummary {

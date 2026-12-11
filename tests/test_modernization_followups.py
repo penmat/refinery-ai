@@ -68,6 +68,37 @@ def test_full_run_plans_remaining_security_and_preserves_original(tmp_path, monk
     assert intent_digest(IntentPlanStore(tmp_path).load(plan.plan_id)) == digest
 
 
+def test_final_coverage_is_recorded_on_final_assessment(tmp_path, monkeypatch):
+    from refinery_ai.assessment.engine import AssessmentEngine
+    from refinery_ai.monitor.models import AssessmentScore, MonitorEvent
+    from refinery_ai.monitor.recording import modernization_monitor_id
+    from refinery_ai.test_coverage import InitialTestCoverage
+
+    plan, current = case(tmp_path)
+    current.vulnerabilities = {}
+    current.findings["dependencies"] = []
+    current.assessment_score = AssessmentScore.from_assessment(AssessmentEngine().assess(tmp_path))
+    reading = InitialTestCoverage(status="available", line_percent=88.4, branch_percent=71.1)
+    runner = ModernizationRunner(
+        tmp_path, Settings(), collect=lambda: current.model_copy(deep=True)
+    )
+    monkeypatch.setattr(runner, "verify_final", lambda intent: (True, reading))
+
+    runner.run(plan.plan_id, apply=True)
+
+    path = (
+        tmp_path
+        / ".refinery/modernization-events"
+        / f"{modernization_monitor_id(plan.plan_id)}.jsonl"
+    )
+    events = [MonitorEvent.model_validate_json(line) for line in path.read_text().splitlines()]
+    assert [
+        event.analysis.assessment_score.test_coverage
+        for event in events
+        if event.analysis and event.analysis.assessment_score
+    ][-1] == reading
+
+
 def test_unsupported_unchanged_findings_do_not_replan_on_resume(tmp_path, monkeypatch):
     plan, current = case(tmp_path)
     calls = []

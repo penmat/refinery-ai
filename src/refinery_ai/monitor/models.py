@@ -43,6 +43,7 @@ class AssessmentScore(BaseModel):
     overall: float | None
     categories: dict[Category, float | None]
     deductions: list[Deduction]
+    test_coverage: InitialTestCoverage | None = None
 
     @classmethod
     def from_assessment(cls, assessment: Assessment) -> "AssessmentScore":

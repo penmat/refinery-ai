@@ -72,3 +72,25 @@ it("does not label starting deductions as remaining when the current assessment 
   expect(screen.queryByText("Largest remaining deductions")).toBeNull();
   expect(screen.getByText("Starting assessment deductions")).toBeTruthy();
 });
+
+it("shows measured line coverage and unavailable branch coverage alongside the score", () => {
+  const latest: AssessmentScore = {
+    ...score("last", 78),
+    test_coverage: {
+      status: "available",
+      line_percent: 0,
+      branch_percent: null,
+      reason: "No measurable branch coverage was reported.",
+    },
+  };
+  render(<Scorecard assessments={[score("first", 62), latest]} />);
+  expect(screen.getByText("Line coverage: 0%")).toBeTruthy();
+  expect(screen.getByText("Branch coverage: Unavailable")).toBeTruthy();
+  expect(screen.getByText("+16 points")).toBeTruthy();
+});
+
+it("shows both coverage readings as unavailable for a saved score without measurements", () => {
+  render(<Scorecard assessments={[score("first", 62), score("last", 78)]} />);
+  expect(screen.getByText("Line coverage: Unavailable")).toBeTruthy();
+  expect(screen.getByText("Branch coverage: Unavailable")).toBeTruthy();
+});

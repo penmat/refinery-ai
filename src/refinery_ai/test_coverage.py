@@ -1,4 +1,4 @@
-"""One-time test coverage, independent of assessment scores and comparisons."""
+"""JaCoCo test coverage, independent of assessment scores and comparisons."""
 
 from __future__ import annotations
 
@@ -16,10 +16,12 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from refinery_ai.build_tools import build_directory
 from refinery_ai.models import BuildSystem, DiscoverySnapshot, VerificationResult
 
 JACOCO_VERSION = "0.8.15"
-JACOCO_PLUGIN = f"org.jacoco:jacoco-maven-plugin:{JACOCO_VERSION}"
+JACOCO_COORDINATE = "org.jacoco:jacoco-maven-plugin"
+JACOCO_PLUGIN = f"{JACOCO_COORDINATE}:{JACOCO_VERSION}"
 
 GRADLE_COVERAGE_SCRIPT = """
 import org.gradle.testing.jacoco.tasks.JacocoReport
@@ -76,6 +78,26 @@ class CoverageInvocation:
     report_manifest: Path | None = None
 
 
+def _maven_has_bound_agent(snapshot: DiscoverySnapshot) -> bool:
+    descriptor = build_directory(snapshot.build_files) / "pom.xml"
+    try:
+        data = _confined(snapshot.repository, descriptor).read_bytes()
+        if b"<!ENTITY" in data:
+            return False
+        root = ET.fromstring(data)
+    except (OSError, ValueError, ET.ParseError):
+        return False
+    return any(
+        plugin.findtext("{*}groupId") == "org.jacoco"
+        and plugin.findtext("{*}artifactId") == "jacoco-maven-plugin"
+        and any(
+            goal.text == "prepare-agent"
+            for goal in plugin.findall("{*}executions/{*}execution/{*}goals/{*}goal")
+        )
+        for plugin in root.findall("{*}build/{*}plugins/{*}plugin")
+    )
+
+
 @contextmanager
 def prepare_coverage(
     snapshot: DiscoverySnapshot, command: list[str]
@@ -88,16 +110,18 @@ def prepare_coverage(
     if snapshot.build_system == BuildSystem.MAVEN and executable in {"mvn", "mvnw"}:
         if "clean" not in command:
             raise CoverageUnavailable("Maven coverage requires a clean baseline test command.")
+        reporting = [arg for arg in command if arg not in {"clean", "test"}]
+        if _maven_has_bound_agent(snapshot):
+            # Two different JaCoCo agent versions can abort the test JVM.
+            yield CoverageInvocation(command, [*reporting, f"{JACOCO_COORDINATE}:report"])
+            return
         index = command.index("test")
-        # prepare-agent sets argLine within this Maven invocation. It preserves
-        # existing JVM arguments; builds that override it yield an unavailable report.
         instrumented = [
             *command[:index],
             f"{JACOCO_PLUGIN}:prepare-agent",
             *command[index:],
             "-Djacoco.append=true",
         ]
-        reporting = [arg for arg in command if arg not in {"clean", "test"}]
         yield CoverageInvocation(instrumented, [*reporting, f"{JACOCO_PLUGIN}:report"])
         return
     if snapshot.build_system == BuildSystem.GRADLE and executable in {"gradle", "gradlew"}:
@@ -176,7 +200,7 @@ class InitialCoverageStore:
         atomic_json(self.path(), result)
 
 
-def run_initial_coverage(
+def run_test_coverage(
     snapshot: DiscoverySnapshot,
     command: list[str],
     run: Callable[[list[str]], VerificationResult],
@@ -189,10 +213,13 @@ def run_initial_coverage(
         with prepare_coverage(snapshot, command) as invocation:
             started = time.time_ns()
             result = run(invocation.command)
+            if not result.green and invocation.command != command:
+                # Preserve verification and allow a project-owned agent, including
+                # one inherited from a parent, to supply coverage on the retry.
+                started = time.time_ns()
+                result = run(command)
             if not result.green:
-                # Instrumentation must not turn a healthy baseline into a failed
-                # migration. This retry uses only the original, uninstrumented command.
-                return run(command), unavailable("The initial test run with coverage failed.")
+                return result, unavailable("The test run with coverage failed.")
             if invocation.report_command is not None:
                 try:
                     reported = run(invocation.report_command)
@@ -263,9 +290,7 @@ def collect_coverage(
             if not sessions or any(
                 int(s.attrib["start"]) < started_ns // 1_000_000 for s in sessions
             ):
-                return unavailable(
-                    "Coverage execution data is missing or predates the initial test run."
-                )
+                return unavailable("Coverage execution data is missing or predates the test run.")
             classes = {c.attrib["name"] for c in root.findall("package/class")}
             if seen_classes.intersection(classes):
                 return unavailable("Coverage reports contain overlapping classes.")

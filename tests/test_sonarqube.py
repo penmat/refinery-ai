@@ -242,7 +242,9 @@ def test_normalizes_metrics_and_active_findings() -> None:
     assert same_finding.fingerprint == findings[0].fingerprint
 
 
-def test_sonarqube_evidence_scores_maintainability_risk_and_tests(tmp_path: Path) -> None:
+def test_sonarqube_evidence_scores_maintainability_and_risk_but_not_coverage(
+    tmp_path: Path,
+) -> None:
     repository = maven_repository(tmp_path)
     assessment = AssessmentEngine().assess(repository)
     assessment.analyzers["sonarqube"] = AnalyzerResult(
@@ -274,7 +276,12 @@ def test_sonarqube_evidence_scores_maintainability_risk_and_tests(tmp_path: Path
 
     assert result.categories[Category.MAINTAINABILITY] == 57.5
     assert result.categories[Category.RISK] == 96
-    assert result.categories[Category.TESTS] == 62
+    assert Category.TESTS not in result.categories
+    assert all(d.category is not Category.TESTS for d in result.deductions)
+    sonar = assessment.analyzers["sonarqube"]
+    for coverage in (0, 100, None):
+        sonar.metrics.update(coverage=coverage, lineCoverage=coverage, branchCoverage=coverage)
+        assert score(assessment.analyzers) == result
 
 
 def test_project_key_is_stable_and_hides_full_path(tmp_path: Path) -> None:

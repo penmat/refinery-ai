@@ -22,7 +22,7 @@ from refinery_ai.monitor.recording import current_invocation
 from refinery_ai.test_coverage import (
     InitialCoverageStore,
     InitialTestCoverage,
-    run_initial_coverage,
+    run_test_coverage,
     unavailable,
 )
 
@@ -135,7 +135,7 @@ def _build(
 
     try:
         if claimed:
-            result, coverage = run_initial_coverage(
+            result, coverage = run_test_coverage(
                 state.plan.snapshot.model_copy(update={"repository": repository}), command, run
             )
             assert coverage_store is not None

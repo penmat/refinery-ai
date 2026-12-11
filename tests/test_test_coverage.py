@@ -119,6 +119,88 @@ def test_maven_instruments_only_selected_invocation_and_preserves_wrapper(tmp_pa
     assert pom.read_bytes() == before
 
 
+def test_maven_uses_bound_project_agent_and_explicitly_generates_report(tmp_path):
+    from refinery_ai.test_coverage import prepare_coverage
+
+    (tmp_path / "pom.xml").write_text(
+        '<project xmlns="http://maven.apache.org/POM/4.0.0"><build><plugins>'
+        "<plugin><groupId>org.jacoco</groupId><artifactId>jacoco-maven-plugin</artifactId>"
+        "<version>0.8.7</version><executions><execution><goals><goal>prepare-agent</goal>"
+        "</goals></execution></executions></plugin></plugins></build></project>"
+    )
+    command = ["./mvnw", "clean", "test"]
+    with prepare_coverage(snapshot(tmp_path, "."), command) as invocation:
+        assert invocation.command == command
+        assert invocation.report_command[:1] == ["./mvnw"]
+        assert invocation.report_command[1] == "org.jacoco:jacoco-maven-plugin:report"
+
+
+def test_unrelated_nested_pom_does_not_disable_root_instrumentation(tmp_path):
+    from refinery_ai.test_coverage import prepare_coverage
+
+    (tmp_path / "pom.xml").write_text("<project/>")
+    example = tmp_path / "example"
+    example.mkdir()
+    (example / "pom.xml").write_text(
+        "<project><build><plugins><plugin><groupId>org.jacoco</groupId>"
+        "<artifactId>jacoco-maven-plugin</artifactId><executions><execution><goals>"
+        "<goal>prepare-agent</goal></goals></execution></executions></plugin>"
+        "</plugins></build></project>"
+    )
+    with prepare_coverage(
+        snapshot(tmp_path, ".", "example"), ["mvn", "clean", "test"]
+    ) as invocation:
+        assert any(arg.endswith(":prepare-agent") for arg in invocation.command)
+
+
+def test_native_retry_can_report_coverage_from_an_inherited_agent(tmp_path):
+    from refinery_ai.models import VerificationResult
+    from refinery_ai.test_coverage import run_test_coverage
+
+    command = ["mvn", "clean", "test"]
+
+    def verify(args):
+        if any(arg.endswith(":report") for arg in args):
+            report(tmp_path)
+        return VerificationResult(
+            command=args,
+            exit_code=int(any(arg.endswith(":prepare-agent") for arg in args)),
+            duration_seconds=0,
+        )
+
+    result, reading = run_test_coverage(snapshot(tmp_path, "."), command, verify)
+
+    assert result.green
+    assert reading.line_percent == 62
+
+
+def test_final_verification_runs_nested_maven_commands_from_repository(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from refinery_ai.config import Settings
+    from refinery_ai.jdks import JdkResolver
+    from refinery_ai.models import VerificationResult
+    from refinery_ai.modernization.runner import ModernizationRunner
+
+    project = snapshot(tmp_path, "app")
+    monkeypatch.setattr("refinery_ai.discovery.discover", lambda root: project)
+    monkeypatch.setattr(JdkResolver, "environment", lambda self, version: None)
+
+    def verify(repository, command, **kwargs):
+        assert repository == tmp_path
+        assert command[1:3] == ["-f", "app/pom.xml"]
+        if any(arg.endswith(":report") for arg in command):
+            report(tmp_path, "app")
+        return VerificationResult(command=command, exit_code=0, duration_seconds=0)
+
+    monkeypatch.setattr("refinery_ai.verification.verify", verify)
+    runner = ModernizationRunner(tmp_path, Settings())
+    green, reading = runner.verify_final(SimpleNamespace(requested_jdk=21))
+
+    assert green
+    assert reading.line_percent == 62
+
+
 def test_gradle_configuration_is_temporary_and_forces_fresh_test_execution(tmp_path):
     from refinery_ai.test_coverage import prepare_coverage
 
@@ -363,7 +445,7 @@ def test_unrelated_corrupt_journal_does_not_disable_new_coverage(tmp_path):
 @pytest.mark.parametrize("missing_module", [False, True])
 def test_gradle_uses_complete_invocation_manifest_for_central_subprojects(tmp_path, missing_module):
     from refinery_ai.models import VerificationResult
-    from refinery_ai.test_coverage import run_initial_coverage
+    from refinery_ai.test_coverage import run_test_coverage
 
     def verifier(command):
         if "--init-script" in command:
@@ -381,7 +463,7 @@ def test_gradle_uses_complete_invocation_manifest_for_central_subprojects(tmp_pa
         return VerificationResult(command=command, exit_code=0, duration_seconds=0)
 
     # Neither subproject needs its own build.gradle; static discovery has no source modules.
-    result, reading = run_initial_coverage(
+    result, reading = run_test_coverage(
         snapshot(tmp_path, system=BuildSystem.GRADLE), ["gradle", "test"], verifier
     )
     assert result.green

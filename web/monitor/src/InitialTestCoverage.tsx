@@ -45,31 +45,50 @@ export function InitialTestCoverage({
 }: {
   coverage: CoverageResult;
 }) {
-  const value = (percent: number | null) => {
-    if (coverage.status === "pending") return "Not yet collected";
-    return coverage.status === "available" &&
-      percent !== null &&
+  return (
+    <TestCoverage
+      coverage={coverage}
+      label="Initial test coverage"
+      description="Measured once before migrations."
+    />
+  );
+}
+
+export function TestCoverage({
+  coverage,
+  label,
+  description,
+}: {
+  coverage?: CoverageResult | null;
+  label: string;
+  description?: string;
+}) {
+  const value = (percent?: number | null) => {
+    if (coverage?.status === "pending") return "Not yet collected";
+    return coverage?.status === "available" &&
+      percent != null &&
       Number.isFinite(percent)
-      ? `${Math.round(percent)}%`
+      ? `${percent.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`
       : "Unavailable";
   };
   return (
     <div
-      className="initial-test-coverage"
-      aria-label="Initial test coverage"
+      className="test-coverage"
+      role="group"
+      aria-label={label}
       aria-live="polite"
     >
       <div className="coverage-title">
-        <h3>Initial test coverage</h3>
-        {coverage.status === "available" && (
-          <small>Measured once before migrations.</small>
+        <h3>{label}</h3>
+        {coverage?.status === "available" && description && (
+          <small>{description}</small>
         )}
       </div>
       <div className="coverage-readings">
-        <div>Line coverage: {value(coverage.line_percent)}</div>
-        <div>Branch coverage: {value(coverage.branch_percent)}</div>
+        <div>Line coverage: {value(coverage?.line_percent)}</div>
+        <div>Branch coverage: {value(coverage?.branch_percent)}</div>
       </div>
-      {coverage.reason && <p title={coverage.reason}>{coverage.reason}</p>}
+      {coverage?.reason && <p title={coverage.reason}>{coverage.reason}</p>}
     </div>
   );
 }
