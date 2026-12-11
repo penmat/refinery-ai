@@ -411,3 +411,172 @@ def test_initial_full_plan_keeps_cleanup_after_every_platform_objective(tmp_path
     source = next(o for o in plan.objectives if o.id == "sonar-safe-cleanup")
     assert source.depends_on == [o.id for o in plan.objectives if o.category == "compatibility"]
     assert "spring-boot" in source.depends_on
+
+
+def mapping_finding(root, *, class_level=False, competing=False):
+    path = "src/main/java/PetController.java"
+    source = root / path
+    source.parent.mkdir(parents=True, exist_ok=True)
+    annotation = "@RequestMapping(method = RequestMethod.GET)"
+    if competing:
+        annotation += '\n    @org.springframework.web.bind.annotation.PostMapping("/other")'
+    source.write_text(
+        "import org.springframework.web.bind.annotation.RequestMapping;\n"
+        "import org.springframework.web.bind.annotation.RequestMethod;\n"
+        "import jakarta.transaction.Transactional;\n"
+        + (
+            f"{annotation}\nclass PetController {{}}\n"
+            if class_level
+            else f"class PetController {{\n    {annotation}\n"
+            "    @Transactional\n    void pets() {}\n}\n"
+        )
+    )
+    return dict(
+        finding("mvc"),
+        rule="java:S4488",
+        path=path,
+        line=4 if class_level else 5,
+        message='Replace "@RequestMapping(method = RequestMethod.GET)" with "@GetMapping"',
+    )
+
+
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        ("fresh", {"java:S4488", "java:S5838"}),
+        ("stale", set()),
+        ("partial", set()),
+        ("class_level_mapping", {"java:S5838"}),
+        ("competing_mapping", {"java:S5838"}),
+        ("unreported_competing_mapping", {"java:S5838"}),
+        ("unsupported_assertion", {"java:S4488"}),
+        ("non_long_assertion", {"java:S4488"}),
+    ],
+)
+def test_full_followup_plans_modernization_from_current_sonar_findings(
+    tmp_path, condition, expected
+):
+    analysis = observed(tmp_path)
+    mappings = mapping_finding(
+        tmp_path,
+        class_level=condition == "class_level_mapping",
+        competing=condition == "competing_mapping",
+    )
+    assertions = dict(
+        finding("assertions"),
+        rule="java:S5838",
+        path="src/test/java/PetControllerTests.java",
+        message="Use assertThat(actual).hasSize(expected) instead.",
+    )
+    if condition == "unsupported_assertion":
+        assertions["message"] = "Use a custom assertion."
+    if condition == "unreported_competing_mapping":
+        path = tmp_path / "src/test/java/OtherController.java"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            "import org.springframework.web.bind.annotation.RequestMapping;\n"
+            "import org.springframework.web.bind.annotation.RequestMethod;\n"
+            "import org.springframework.web.bind.annotation.PostMapping;\n"
+            "class OtherController {\n"
+            '    @PostMapping("/post")\n'
+            '    @RequestMapping(path = "/get", method = RequestMethod.GET)\n'
+            "    void pets() {}\n"
+            "}\n"
+        )
+    if condition == "non_long_assertion":
+        path = tmp_path / assertions["path"]
+        path.parent.mkdir(parents=True)
+        path.write_text("assertThat(1).isNotEqualTo(0);\n")
+        assertions.update(message="Use isNotZero() instead.", line=1)
+    if condition == "stale":
+        analysis.analysis[0].fingerprint = "old-source"
+    analysis.references[-1] = reference(
+        [mappings, assertions], completeness=0.5 if condition == "partial" else 1.0
+    )
+    # Only the structured, source-bound analyzer report authorizes these objectives.
+    analysis.findings = {}
+    plan = resolve_intent(
+        tmp_path,
+        21,
+        "full",
+        Settings(),
+        planner=Planner(),
+        evidence=analysis,
+        catalog=catalog(),
+        followup=True,
+    )
+    source = [objective for objective in plan.objectives if objective.category == "source"]
+    assert {rule for objective in source for rule in objective.completion.finding_ids} == expected
+    assert all(len(objective.completion.finding_ids) == 1 for objective in source)
+    assert all(
+        objective.disposition == "executable" and not objective.required for objective in source
+    )
+    if "java:S4488" in expected:
+        mapping = next(o for o in source if o.completion.finding_ids == ["java:S4488"])
+        assert [(step.recipe, step.artifact, step.effects) for step in mapping.transformations] == [
+            (
+                "org.openrewrite.java.spring.NoRequestMappingAnnotation",
+                "org.openrewrite.recipe:rewrite-spring:6.37.1",
+                ["source"],
+            ),
+        ]
+
+
+def test_mapping_scope_and_completion_follow_the_current_rescan(tmp_path):
+    from refinery_ai.modernization.progress import check_objectives
+
+    analysis = observed(tmp_path)
+    analysis.references[-1] = reference([mapping_finding(tmp_path)])
+    analysis.findings = {"sonarqube": ["java:S4488"]}
+    plan = resolve_intent(
+        tmp_path,
+        21,
+        "full",
+        Settings(),
+        planner=Planner(),
+        evidence=analysis,
+        catalog=catalog(),
+        followup=True,
+    )
+    from refinery_ai.modernization.followup import select_repairs
+
+    plan = select_repairs(plan)
+    objective = next(o for o in plan.objectives if o.id == "sonar-request-mappings")
+    step = objective.transformations[0]
+    receipt = SimpleNamespace(
+        recipe=SimpleNamespace(
+            recipe=step.recipe,
+            recipe_artifact=step.artifact,
+            options=step.options,
+            recipe_lock=None,
+            documentation=None,
+            objective_id=objective.id,
+        ),
+        execution=SimpleNamespace(green=True),
+        verification=SimpleNamespace(green=True),
+    )
+
+    def status(receipts):
+        return next(
+            item.status
+            for item in check_objectives(plan, analysis, receipts)
+            if item.objective_id == objective.id
+        )
+
+    analysis.findings = {"sonarqube": []}
+    assert status([receipt]) == "pending"  # The detailed scan still reports the rule.
+    analysis.references[-1] = reference(
+        [
+            dict(
+                finding("multi-method"),
+                rule="java:S4488",
+                message="Explicitly specify the HTTP methods this endpoint accepts.",
+            )
+        ]
+    )
+    assert status([]) == "blocked"
+    analysis.references[-1] = reference([])
+    assert status([]) == "satisfied"
+    assert status([receipt]) == "satisfied"
+    analysis.analysis[0].fingerprint = "old-source"
+    assert status([receipt]) == "blocked"

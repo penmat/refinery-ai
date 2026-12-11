@@ -11,6 +11,11 @@ from refinery_ai.modernization.models import (
     exact_version,
 )
 from refinery_ai.modernization.policy import mode_policy
+from refinery_ai.modernization.source_cleanup import (
+    ASSERTJ_CHAINED,
+    ASSERTJ_NOT_ZERO,
+    REQUEST_MAPPINGS,
+)
 from refinery_ai.modernization.transformations import DEPENDENCY_RECIPES, validate_options
 from refinery_ai.recipes.catalog import RecipeCatalogSession
 
@@ -21,6 +26,9 @@ SOURCE_RECIPES = {
     "org.openrewrite.java.testing.cleanup.TestsShouldNotBePublic": 8,
     "org.openrewrite.java.migrate.lang.UseTextBlocks": 17,
     "org.openrewrite.java.migrate.util.UseListOf": 11,
+    REQUEST_MAPPINGS: 8,
+    ASSERTJ_CHAINED: 8,
+    ASSERTJ_NOT_ZERO: 8,
 }
 
 

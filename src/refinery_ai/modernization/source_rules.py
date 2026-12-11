@@ -1,6 +1,7 @@
 """Audited Sonar rule-to-recipe bindings; planner claims are not evidence."""
 
 from refinery_ai.modernization.models import ModernizationObjective
+from refinery_ai.modernization.source_cleanup import ARTIFACTS, MODERNIZATION_RULES
 from refinery_ai.modernization.validation import SOURCE_RECIPES
 
 # Sonar defines S6126 as multiline string concatenation replaceable with text blocks:
@@ -11,6 +12,7 @@ SONAR_RULE_RECIPES: dict[str, frozenset[str]] = {
     "java:S8924": frozenset({"org.openrewrite.java.UseStaticImport"}),
     "java:S5786": frozenset({"org.openrewrite.java.testing.cleanup.TestsShouldNotBePublic"}),
     "java:S6126": frozenset({"org.openrewrite.java.migrate.lang.UseTextBlocks"}),
+    **{rule: frozenset(recipes) for rule, (_, _, recipes) in MODERNIZATION_RULES.items()},
 }
 
 
@@ -46,6 +48,7 @@ def source_objective_supported(objective: ModernizationObjective, target_java: i
         and source_options_supported(step.recipe, step.options)
         and step.recipe_lock is None
         and step.documentation is None
+        and (step.recipe not in ARTIFACTS or step.artifact == ARTIFACTS[step.recipe])
         for step in objective.transformations
     )
 

@@ -59,8 +59,13 @@ Framework migration pins the Maven parent or BOM and applies bounded Jakarta nam
 atomically. Further API changes may need a [repair backend](repair-backends.md). Broad recipes with
 floating dependency selectors are excluded.
 
-Source execution supports the inspected `UseTextBlocks` and `UseListOf` recipes. Other source
-recommendations remain advisory.
+Full mode can plan Spring MVC method-specific mappings (Sonar `java:S4488`) and supported
+AssertJ simplifications (`java:S5838`) from a complete scan of the current source. These
+are separate optional objectives. Refinery rechecks the recipe scope against the current
+source before execution and uses a fresh scan to verify the rule is clear. HTTP mappings
+keep their existing route attributes.
+
+Source execution also supports the inspected `UseTextBlocks` and `UseListOf` recipes.
 
 ## Coverage and completion
 

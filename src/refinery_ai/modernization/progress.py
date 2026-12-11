@@ -167,20 +167,52 @@ def check_objectives(
         ):
             status, reason = "satisfied", "Exact target verified in discovered modules"
         elif predicate.kind == "finding":
-            from refinery_ai.modernization.source_cleanup import CLEANUP_RULES, fresh_findings
+            from refinery_ai.modernization.source_cleanup import (
+                MANAGED_RULES,
+                MODERNIZATION_RULES,
+                fresh_findings,
+                modernization_findings_supported,
+            )
 
-            cleanup_findings = (
-                fresh_findings(evidence) if set(predicate.finding_ids) & CLEANUP_RULES else None
+            managed_source = predicate.analyzer == "sonarqube" and MANAGED_RULES.intersection(
+                predicate.finding_ids
             )
-            cleanup_scan_missing = (
-                bool(set(predicate.finding_ids) & CLEANUP_RULES) and cleanup_findings is None
-            )
-            if availability.get(predicate.analyzer or "") != "completed" or cleanup_scan_missing:
+            sonar_findings = fresh_findings(evidence) if managed_source else None
+            if availability.get(predicate.analyzer or "") != "completed" or (
+                managed_source and sonar_findings is None
+            ):
                 status, reason = "blocked", "Fresh complete analyzer evidence is unavailable"
             else:
                 findings = set(evidence.findings.get(predicate.analyzer or "", []))
-                if cleanup_findings is not None:
-                    findings |= {str(f["rule"]) for f in cleanup_findings.values()}
+                if sonar_findings is not None:
+                    findings |= {str(f["rule"]) for f in sonar_findings.values()}
+                if (
+                    sonar_findings is not None
+                    and set(predicate.finding_ids) & MODERNIZATION_RULES.keys()
+                ):
+                    matching = [
+                        item
+                        for item in sonar_findings.values()
+                        if item["rule"] in predicate.finding_ids
+                    ]
+                    if not modernization_findings_supported(matching, evidence.snapshot.repository):
+                        result.append(
+                            ObjectiveProgress(
+                                objective_id=objective.id,
+                                status="blocked",
+                                reason="Current Sonar findings fall outside the recipe scope",
+                            )
+                        )
+                        continue
+                    if not matching:
+                        result.append(
+                            ObjectiveProgress(
+                                objective_id=objective.id,
+                                status="satisfied",
+                                reason="Current complete Sonar scan has no targeted findings",
+                            )
+                        )
+                        continue
                 scoped = (
                     check_advisory(objective, evidence)
                     if objective.category == "security"

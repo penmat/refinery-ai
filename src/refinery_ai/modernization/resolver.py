@@ -387,30 +387,29 @@ def _resolve_intent_once(
         )
     # Additional objectives cannot invent versions or targets: dependency/security work is
     # generated below from structured advisories, while source work must cite collected evidence.
-    from refinery_ai.modernization.source_cleanup import ARTIFACTS, CLEANUP_RULES, cleanup_objective
+    from refinery_ai.modernization.source_cleanup import (
+        ARTIFACTS,
+        MANAGED_RULES,
+        cleanup_objective,
+        modernization_objectives,
+    )
     from refinery_ai.modernization.source_rules import source_options_supported
 
-    cleanup = (
-        cleanup_objective(
-            evidence,
-            target_java,
-            catalog,
-            [o.id for o in objectives if o.category == "compatibility"],
-        )
-        if mode is ModernizationMode.FULL
-        else None
-    )
-    if cleanup is not None:
-        objectives.append(cleanup)
+    automatic_source = []
+    if mode is ModernizationMode.FULL:
+        platform_ids = [o.id for o in objectives if o.category == "compatibility"]
+        automatic_source = modernization_objectives(evidence, catalog, platform_ids)
+        cleanup = cleanup_objective(evidence, target_java, catalog, platform_ids)
+        if cleanup is not None:
+            automatic_source.append(cleanup)
+        objectives.extend(automatic_source)
+    automatic_ids = {o.id for o in automatic_source}
+    automatic_rules = {rule for o in automatic_source for rule in o.completion.finding_ids}
     evidence_ids = {ref.id for ref in references}
     for objective in choices.objectives:
-        if (
-            cleanup is not None
-            and objective.category == "source"
-            and (
-                objective.id == cleanup.id
-                or set(objective.completion.finding_ids) & set(cleanup.completion.finding_ids)
-            )
+        if objective.category == "source" and (
+            objective.id in automatic_ids
+            or automatic_rules.intersection(objective.completion.finding_ids)
         ):
             continue
         if objective.category != "source":
@@ -431,11 +430,11 @@ def _resolve_intent_once(
             raise ValueError("Minimal excludes optional source objectives")
         # These capabilities are scheduled exclusively from trusted Sonar details.
         # Model proposals must not bypass freshness, rule scope, or platform gates.
-        managed_cleanup = bool(set(objective.completion.finding_ids) & CLEANUP_RULES) or any(
+        managed_source = bool(MANAGED_RULES.intersection(objective.completion.finding_ids)) or any(
             step.recipe in ARTIFACTS for step in objective.transformations
         )
         supported = (
-            not managed_cleanup
+            not managed_source
             and bool(objective.transformations)
             and objective.target is None
             and all(

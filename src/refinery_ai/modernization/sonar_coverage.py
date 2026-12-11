@@ -59,7 +59,7 @@ def sonar_coverage(
     Only a complete scan bound to the currently observed source proves absence.
     Saved executable recipes establish actionability, never individual resolution.
     """
-    from refinery_ai.modernization.source_cleanup import CLEANUP_RULES, finding_supported
+    from refinery_ai.modernization.source_cleanup import MANAGED_RULES, finding_supported
 
     baseline, baseline_valid, baseline_complete = _read(intent.evidence, historical=True)
     current, current_valid, current_complete = _read(evidence.references if evidence else [])
@@ -127,7 +127,7 @@ def sonar_coverage(
             )
         elif current_id not in current:
             if (
-                finding["rule"] in CLEANUP_RULES
+                finding["rule"] in MANAGED_RULES
                 and matches
                 and not any(
                     o.id in by_objective and by_objective[o.id].status == "satisfied"
@@ -136,7 +136,7 @@ def sonar_coverage(
             ):
                 status, reason = (
                     "needs_review",
-                    "Finding absent, but saved cleanup lacks verified completion",
+                    "Finding absent, but the saved source objective lacks verified completion",
                 )
             else:
                 status, reason = "fixed", "Absent from the complete current source-bound Sonar scan"
@@ -152,8 +152,10 @@ def sonar_coverage(
                 "needs_review",
                 "Security or high-risk finding requires explicit human review",
             )
-        elif finding["rule"] in CLEANUP_RULES and not finding_supported(finding):
-            status, reason = "unsupported", "Finding is outside the bounded cleanup recipe scope"
+        elif finding["rule"] in MANAGED_RULES and not finding_supported(
+            finding, evidence.snapshot.repository if evidence else None
+        ):
+            status, reason = "unsupported", "Finding is outside the supported source recipe scope"
         elif matches:
             pending = [
                 o

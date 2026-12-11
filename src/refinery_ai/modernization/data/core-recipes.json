@@ -500,5 +500,35 @@
     "source_revision": "v3.44.0",
     "artifact": "org.openrewrite.recipe:rewrite-testing-frameworks:3.44.0",
     "recipe_list": []
+  },
+  {
+    "recipe": "org.openrewrite.java.spring.NoRequestMappingAnnotation",
+    "display_name": "Use HTTP method-specific Spring MVC annotations",
+    "description": "Replace single-method Spring MVC request mappings with their composed annotations and preserve their other attributes.",
+    "repository": "openrewrite/rewrite-spring",
+    "file_path": "META-INF/rewrite/recipes.csv",
+    "source_revision": "v6.37.1",
+    "artifact": "org.openrewrite.recipe:rewrite-spring:6.37.1",
+    "recipe_list": []
+  },
+  {
+    "recipe": "org.openrewrite.java.testing.assertj.SimplifyChainedAssertJAssertions",
+    "display_name": "Simplify AssertJ chained assertions",
+    "description": "Use dedicated AssertJ assertions in place of assertions on values returned by method calls.",
+    "repository": "openrewrite/rewrite-testing-frameworks",
+    "file_path": "META-INF/rewrite/assertj.yml",
+    "source_revision": "v3.44.0",
+    "artifact": "org.openrewrite.recipe:rewrite-testing-frameworks:3.44.0",
+    "recipe_list": []
+  },
+  {
+    "recipe": "org.openrewrite.java.testing.assertj.AssertJLongRulesRecipes$AbstractLongAssertIsNotZeroRecipe",
+    "display_name": "Use AssertJ isNotZero for long assertions",
+    "description": "Replace a long assertion comparing against a non-equality literal zero with isNotZero.",
+    "repository": "openrewrite/rewrite-testing-frameworks",
+    "file_path": "META-INF/rewrite/recipes.csv",
+    "source_revision": "v3.44.0",
+    "artifact": "org.openrewrite.recipe:rewrite-testing-frameworks:3.44.0",
+    "recipe_list": []
   }
 ]
