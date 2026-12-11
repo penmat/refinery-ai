@@ -1,4 +1,4 @@
-import { FindingsPanel } from "./FindingsPanel";
+import { FindingsPanel, type FindingsView } from "./FindingsPanel";
 import { ProgressSummary } from "./ProgressSummary";
 import { selectInitialCoverage } from "./InitialTestCoverage";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -58,6 +58,7 @@ export default function App() {
   const [findingsSelection, setFindingsSelection] = useState<{
     runId: string;
     generation: number;
+    view: FindingsView;
   } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -179,7 +180,11 @@ export default function App() {
     visits.find((visit) => visit.execution_id === selectedExecutionId) ??
     visits[0];
   const currentChild = latestMigrationChild(currentVisit, children);
-  const findingsLink = (generation: number) => (
+  const findingsLink = (
+    generation: number,
+    view: FindingsView = "details",
+    title = "View findings",
+  ) => (
     <a
       className="findings-link"
       href="#run-findings"
@@ -190,10 +195,10 @@ export default function App() {
         heading?.focus({ preventScroll: true });
         heading?.scrollIntoView?.({ block: "nearest" });
         if (selectedRun)
-          setFindingsSelection({ runId: selectedRun, generation });
+          setFindingsSelection({ runId: selectedRun, generation, view });
       }}
     >
-      View findings <ArrowUpRight size={13} aria-hidden="true" />
+      {title} <ArrowUpRight size={13} aria-hidden="true" />
     </a>
   );
   const reviewOutcome = (outcome: string) =>
@@ -403,12 +408,21 @@ export default function App() {
                       ? "Outcome unconfirmed"
                       : outcomeLabel(summary.status)}
                   </span>
-                  {current?.kind === "modernization" &&
-                    reviewOutcome(summary.status) &&
-                    latestGeneration != null &&
-                    findingsLink(latestGeneration)}
                 </div>
               </div>
+              {current?.kind === "modernization" &&
+                reviewOutcome(summary.status) &&
+                latestGeneration != null && (
+                  <p className="findings-status">
+                    <span>Findings require review.</span>
+                    {findingsLink(latestGeneration, "summary", "View summary")}
+                    {findingsLink(
+                      latestGeneration,
+                      "details",
+                      "View detailed list",
+                    )}
+                  </p>
+                )}
               {blockingReason && (
                 <p className="detail-note" role="alert">
                   {blockingReason}
@@ -420,6 +434,7 @@ export default function App() {
                     key={`${findingsSelection.runId}:${findingsSelection.generation}`}
                     runId={findingsSelection.runId}
                     generation={findingsSelection.generation}
+                    view={findingsSelection.view}
                     onOpenRun={setSelectedRun}
                     onClose={() => {
                       setFindingsSelection(null);

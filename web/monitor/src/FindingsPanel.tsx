@@ -1,29 +1,36 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { getFindings, type FindingsReport } from "./api";
+import { FindingsSummary } from "./FindingsSummary";
 import { label } from "./state";
+
+export type FindingsView = "summary" | "details";
 
 export function FindingsPanel({
   runId,
   generation,
   onClose,
   onOpenRun,
+  view = "details",
 }: {
   runId: string;
   generation: number;
   onClose: () => void;
   onOpenRun?: (runId: string) => void;
+  view?: FindingsView;
 }) {
   const [report, setReport] = useState<FindingsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView?.({ block: "nearest" });
+  }, [runId, generation, retry, view]);
+  useEffect(() => {
     const controller = new AbortController();
     setReport(null);
     setError(null);
-    heading.current?.focus({ preventScroll: true });
-    heading.current?.scrollIntoView?.({ block: "nearest" });
     void getFindings(runId, generation, controller.signal)
       .then((data) => {
         if (!controller.signal.aborted) setReport(data);
@@ -52,7 +59,9 @@ export function FindingsPanel({
     >
       <div className="panel-heading">
         <h3 id="findings-heading" tabIndex={-1} ref={heading}>
-          Findings requiring review
+          {view === "summary"
+            ? "Findings summary"
+            : "Findings requiring review"}
         </h3>
         <button aria-label="Close findings" onClick={onClose}>
           <X size={15} />
@@ -72,7 +81,10 @@ export function FindingsPanel({
             </button>
           </>
         )}
-        {report && (
+        {report && view === "summary" && (
+          <FindingsSummary findings={findings} />
+        )}
+        {report && view === "details" && (
           <>
             <p className="findings-summary">{report.message}</p>
             {!findings.length &&

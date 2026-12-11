@@ -426,6 +426,8 @@ it.each([
               findings: [
                 {
                   status: "unsupported",
+                  analyzer: "sonarqube",
+                  rule: "java:S3011",
                   message: "Review this use of reflection",
                   path: "src/App.java",
                   line: "42",
@@ -444,7 +446,17 @@ it.each([
   expect(outcome.className).toContain(style);
   expect(screen.getByRole("alert").textContent).toContain(reason);
   if (style === "review") {
-    const link = screen.getByRole("link", { name: "View findings" });
+    const summary = screen.getByRole("link", { name: "View summary" });
+    fireEvent.click(summary);
+    expect(
+      await screen.findByRole("heading", { name: "Findings summary" }),
+    ).toBeTruthy();
+    expect(
+      await screen.findByText("Correctness and application behavior"),
+    ).toBeTruthy();
+    expect(screen.queryByText("src/App.java:42")).toBeNull();
+
+    const link = screen.getByRole("link", { name: "View detailed list" });
     expect(link.getAttribute("href")).toBe("#run-findings");
     fireEvent.click(link);
     expect(

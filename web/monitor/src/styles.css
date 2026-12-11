@@ -1468,6 +1468,15 @@ dd {
   font-weight: 500;
   text-underline-offset: 3px;
 }
+.findings-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  margin: 0 0 12px;
+  color: #53624c;
+  font-size: 12px;
+}
 .detail-content > .findings-link {
   margin-bottom: 14px;
 }
@@ -1488,6 +1497,18 @@ dd {
 .findings-summary {
   font-size: 13px;
   color: #627257;
+}
+.findings-groups th,
+.findings-groups td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #e4e9da;
+  vertical-align: top;
+}
+.findings-groups tbody th {
+  font-weight: 600;
+}
+.findings-groups td:last-child {
+  font-weight: 400;
 }
 .findings-list {
   padding-left: 20px;

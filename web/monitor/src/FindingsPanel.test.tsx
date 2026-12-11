@@ -174,3 +174,64 @@ it("separates deferred optional work and provides evidence and an attempt link",
   );
   expect(opened).toEqual(["b".repeat(32)]);
 });
+
+it("summarizes remaining SonarQube findings across review categories", async () => {
+  const finding = (rule: string) => ({
+    fingerprint: rule,
+    analyzer: "sonarqube",
+    rule,
+    status: "needs_review",
+  });
+  vi.stubGlobal("fetch", async () => ({
+    ok: true,
+    json: async () => ({
+      ...report,
+      findings: [
+        finding("java:S4488"),
+        { ...finding("java:S4488"), fingerprint: "second mapping" },
+        finding("java:S5838"),
+        finding("java:S1128"),
+        finding("java:S8975"),
+        finding("java:S4502"),
+        finding("java:S123"),
+        {
+          ...finding("java:S4488"),
+          fingerprint: "third mapping",
+          status: "fixed",
+        },
+        { ...finding("coverage"), fingerprint: "sonarqube:coverage", rule: "" },
+        { ...finding("dependency"), analyzer: "dependencies" },
+      ],
+    }),
+  }));
+  render(
+    <FindingsPanel
+      runId={report.run_id}
+      generation={0}
+      view="summary"
+      onClose={() => {}}
+    />,
+  );
+  expect(
+    await screen.findByText("7 remaining SonarQube findings"),
+  ).toBeTruthy();
+  for (const name of [
+    "Modernization",
+    "Test idioms",
+    "General cleanup",
+    "Correctness and application behavior",
+    "Security review",
+    "Other SonarQube findings",
+  ]) {
+    expect(screen.getByRole("rowheader", { name })).toBeTruthy();
+  }
+  const modernization = screen.getByRole("rowheader", {
+    name: "Modernization",
+  });
+  expect(modernization.parentElement?.textContent).toContain("2");
+  expect(screen.getByText("HTTP mapping annotations")).toBeTruthy();
+  expect(
+    screen.getByText("SonarQube coverage could not be confirmed."),
+  ).toBeTruthy();
+  expect(screen.queryByText("Dependency scan incomplete")).toBeNull();
+});
