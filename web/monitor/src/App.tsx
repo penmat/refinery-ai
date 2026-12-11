@@ -524,6 +524,7 @@ export default function App() {
                       key={selectedRun}
                       topology={snapshot.topology}
                       state={state}
+                      connected={connection === "Connected"}
                       selected={selectedNode}
                       onSelect={(node) => {
                         setSelectedNode(node);

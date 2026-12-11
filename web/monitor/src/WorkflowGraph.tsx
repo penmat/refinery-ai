@@ -22,6 +22,7 @@ import {
   AlertCircle,
   ArrowUpRight,
   HelpCircle,
+  LoaderCircle,
 } from "lucide-react";
 import {
   label,
@@ -45,7 +46,7 @@ function WorkflowNode({ data }: NodeProps) {
           : AlertCircle;
   return (
     <div
-      className={`workflow-node ${data.showHistory ? "has-history" : ""} ${status ? `status-${status.replaceAll(" ", "-")}` : ""} ${data.selected ? "is-selected" : ""}`}
+      className={`workflow-node ${data.active ? "is-active" : ""} ${data.showHistory ? "has-history" : ""} ${status ? `status-${status.replaceAll(" ", "-")}` : ""} ${data.selected ? "is-selected" : ""}`}
     >
       <Handle type="target" position={Position.Top} />
       <div
@@ -60,8 +61,29 @@ function WorkflowNode({ data }: NodeProps) {
           }
         }}
       >
-        <span className="node-icon">
-          <Icon size={15} />
+        <span
+          className="node-icon"
+          role={data.active ? "img" : undefined}
+          aria-label={
+            data.active
+              ? `Latest unfinished step: ${String(data.label)}. Worker status unconfirmed.`
+              : undefined
+          }
+          title={
+            data.active
+              ? "Latest unfinished step · worker status unconfirmed"
+              : undefined
+          }
+        >
+          {data.active ? (
+            <LoaderCircle
+              className="node-activity-spinner"
+              size={15}
+              aria-hidden="true"
+            />
+          ) : (
+            <Icon size={15} />
+          )}
         </span>
         <strong>{String(data.label)}</strong>
         {data.childCount ? <ArrowUpRight size={14} /> : null}
@@ -115,6 +137,7 @@ export function WorkflowGraph({
   onSelect,
   childrenByNode,
   migrationRuns = [],
+  connected = false,
 }: {
   topology: Topology;
   state: State;
@@ -122,6 +145,7 @@ export function WorkflowGraph({
   onSelect: (id: string) => void;
   childrenByNode: Record<string, number>;
   migrationRuns?: Run[];
+  connected?: boolean;
 }) {
   const [measurements, setMeasurements] = useState<
     Record<string, { width: number; height: number }>
@@ -175,6 +199,17 @@ export function WorkflowGraph({
       }),
     );
   }, [topology]);
+  // Follow journal position, not every stale open visit. A live transport does
+  // not establish worker liveness, so the unconfirmed status remains visible.
+  const latestLifecycle = [...state.events]
+    .reverse()
+    .find(
+      (event) => event.lifecycle !== "usage" && event.lifecycle !== "progress",
+    );
+  const activePhase =
+    connected && latestLifecycle?.lifecycle === "started"
+      ? latestLifecycle.phase
+      : null;
   const nodes = topology.nodes.map((n) => ({
     id: n.id,
     type: "workflow",
@@ -192,6 +227,8 @@ export function WorkflowGraph({
             ? "End"
             : label(n.id),
       status: nodeStatus(state, n.id),
+      active:
+        n.id !== "__start__" && n.id !== "__end__" && n.id === activePhase,
       progressMessage: Object.values(state.visits)
         .filter((visit) => visit.phase === n.id)
         .sort((a, b) => b.sequence - a.sequence)[0]?.progress_message,

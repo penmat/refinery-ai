@@ -521,6 +521,30 @@ p {
   background: #f1ead2;
   color: #a68d48;
 }
+/* Keep the current step visible at overview zoom without animating the card. */
+.workflow-node.is-active {
+  border-color: #b39443;
+  box-shadow:
+    0 0 0 2px #b3944329,
+    0 4px 12px #80672114;
+}
+.workflow-node.is-active .node-icon {
+  background: #eee2b9;
+  color: #806821;
+}
+.node-activity-spinner {
+  animation: node-activity-spin 1.2s linear infinite;
+}
+@keyframes node-activity-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .node-activity-spinner {
+    animation: none;
+  }
+}
 .status-failed,
 .status-needs-attention,
 .status-interrupted,

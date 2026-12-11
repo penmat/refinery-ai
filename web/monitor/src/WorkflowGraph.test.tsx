@@ -8,7 +8,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { WorkflowGraph } from "./WorkflowGraph";
-import { applyEvents, emptyState, type Run } from "./state";
+import { applyEvents, emptyState, type Run, type MonitorEvent } from "./state";
 
 afterEach(() => {
   cleanup();
@@ -384,4 +384,92 @@ it("renders verified findings in amber and execution failures separately", () =>
   expect(
     screen.getByText("Execution failed").closest(".status-failed"),
   ).toBeTruthy();
+});
+
+// A stale open visit must not keep spinning after execution has moved or stopped.
+it("follows the latest unfinished step and stops when updates disconnect or execution ends", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  let state = emptyState();
+  let sequence = 0;
+  const record = (
+    phase: string,
+    lifecycle: MonitorEvent["lifecycle"],
+    generation = 0,
+  ) => {
+    sequence += 1;
+    state = applyEvents(state, [
+      {
+        schema_version: 1,
+        run_id: "run",
+        event_id: String(sequence),
+        execution_id: `${generation}-${phase}`,
+        sequence,
+        timestamp: "2026-12-10T00:00:00Z",
+        phase,
+        lifecycle,
+        generation,
+      },
+    ]);
+  };
+  const props = {
+    topology: {
+      kind: "modernization" as const,
+      version: "1",
+      historical: true,
+      nodes: ["__start__", "analyze", "plan", "__end__"].map((id) => ({
+        id,
+        label: id,
+      })),
+      edges: [],
+    },
+    selected: null,
+    onSelect: () => {},
+    childrenByNode: {},
+    connected: true,
+  };
+  const view = render(<WorkflowGraph {...props} state={state} />);
+  const indicator = () => screen.queryByLabelText(/Latest unfinished step/);
+  expect(indicator()).toBeNull();
+  record("analyze", "started");
+  view.rerender(<WorkflowGraph {...props} state={state} />);
+  expect(indicator()?.getAttribute("aria-label")).toContain("analyze");
+  expect(screen.getByText("Started · status unconfirmed")).toBeTruthy();
+  for (const lifecycle of ["progress", "usage"] as const) {
+    record("analyze", lifecycle);
+    view.rerender(<WorkflowGraph {...props} state={state} />);
+    expect(indicator()?.getAttribute("aria-label")).toContain("analyze");
+  }
+  view.rerender(<WorkflowGraph {...props} connected={false} state={state} />);
+  expect(indicator()).toBeNull();
+  record("plan", "started");
+  view.rerender(<WorkflowGraph {...props} state={state} />);
+  expect(indicator()?.getAttribute("aria-label")).toContain("plan");
+  expect(screen.getAllByLabelText(/Latest unfinished step/)).toHaveLength(1);
+  for (const lifecycle of [
+    "completed",
+    "failed",
+    "cancelled",
+    "interrupted",
+  ] as const) {
+    record("plan", lifecycle);
+    view.rerender(<WorkflowGraph {...props} state={state} />);
+    expect(indicator()).toBeNull();
+    record("plan", "started");
+  }
+  record("run", "completed");
+  view.rerender(<WorkflowGraph {...props} state={state} />);
+  expect(indicator()).toBeNull();
+  record("run", "started", 1);
+  view.rerender(<WorkflowGraph {...props} state={state} />);
+  expect(indicator()).toBeNull();
+  record("analyze", "started", 1);
+  view.rerender(<WorkflowGraph {...props} state={state} />);
+  expect(indicator()?.getAttribute("aria-label")).toContain("analyze");
 });

@@ -33,6 +33,7 @@ Select a saved run to inspect its graph, individual node visits, recipe checkpoi
 ## Status, timing, and cost
 
 - Open operations show **unconfirmed** liveness until a completion is recorded.
+- While connected, the latest unfinished step has an amber outline and a small spinner. This marks the latest recorded work, not confirmed worker liveness; an abandoned run can still have an unfinished step. The indicator clears on completion, failure, cancellation, interruption, or disconnection, and moves when the next step starts. Reduced-motion preferences keep the indicator still.
 - The timing card covers the span of recorded events until the run finishes.
 - Input and output token counts appear as supported model calls report usage, including usage
   from child migrations. Older journals and backends that do not report usage show
