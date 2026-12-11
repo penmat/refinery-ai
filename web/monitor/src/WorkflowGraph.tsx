@@ -25,6 +25,8 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import {
+  completedRunEvent,
+  eventOutcome,
   label,
   nodeStatus,
   outcomeLabel,
@@ -129,7 +131,36 @@ function WorkflowNode({ data }: NodeProps) {
     </div>
   );
 }
-const nodeTypes = { workflow: WorkflowNode };
+const BOUNDARY_SIZE = { width: 186, height: 30 };
+const isBoundary = (id: string) => id === "__start__" || id === "__end__";
+
+function WorkflowBoundary({ id, data }: NodeProps) {
+  const start = id === "__start__";
+  const outcome = typeof data.outcome === "string" ? data.outcome : null;
+  const description = outcome
+    ? outcomeLabel(outcome).replace(/^./, (initial) => initial.toUpperCase())
+    : null;
+  const Icon = !outcome
+    ? Circle
+    : outcome === "completed" || outcome === "completed_with_findings"
+      ? Check
+      : AlertCircle;
+  return (
+    <div className="workflow-boundary" style={BOUNDARY_SIZE}>
+      {!start && <Handle type="target" position={Position.Top} />}
+      <span
+        className={`workflow-boundary-label ${outcome ? `status-${outcome.replaceAll("_", "-")}` : ""}`}
+        aria-live={start ? undefined : "polite"}
+      >
+        <Icon size={13} aria-hidden="true" />
+        {start ? "Start" : description ? `End · ${description}` : "End"}
+      </span>
+      {start && <Handle type="source" position={Position.Bottom} />}
+    </div>
+  );
+}
+
+const nodeTypes = { workflow: WorkflowNode, boundary: WorkflowBoundary };
 export function WorkflowGraph({
   topology,
   state,
@@ -179,10 +210,12 @@ export function WorkflowGraph({
       marginy: 20,
     });
     topology.nodes.forEach((n) =>
-      graph.setNode(n.id, {
-        width: 260,
-        height: showsHistory(n.id) ? 360 : 120,
-      }),
+      graph.setNode(
+        n.id,
+        isBoundary(n.id)
+          ? { ...BOUNDARY_SIZE }
+          : { width: 260, height: showsHistory(n.id) ? 360 : 120 },
+      ),
     );
     topology.edges.forEach((e) => graph.setEdge(e.source, e.target));
     dagre.layout(graph);
@@ -192,8 +225,8 @@ export function WorkflowGraph({
         return [
           n.id,
           {
-            x: p.x - 130,
-            y: p.y - (showsHistory(n.id) ? 180 : 60),
+            x: p.x - p.width / 2,
+            y: p.y - p.height / 2,
           },
         ];
       }),
@@ -210,37 +243,48 @@ export function WorkflowGraph({
     connected && latestLifecycle?.lifecycle === "started"
       ? latestLifecycle.phase
       : null;
-  const nodes = topology.nodes.map((n) => ({
-    id: n.id,
-    type: "workflow",
-    position: positions[n.id],
-    // Controlled nodes must retain measured sizes across event/status updates.
-    measured: measurements[n.id],
-    data: {
-      runId: state.runId,
-      showHistory: showsHistory(n.id),
-      history: nodeExecutionHistory(state, n.id, migrationRuns),
-      label:
-        n.id === "__start__"
-          ? "Start"
-          : n.id === "__end__"
-            ? "End"
-            : label(n.id),
-      status: nodeStatus(state, n.id),
-      active:
-        n.id !== "__start__" && n.id !== "__end__" && n.id === activePhase,
-      progressMessage: Object.values(state.visits)
-        .filter((visit) => visit.phase === n.id)
-        .sort((a, b) => b.sequence - a.sequence)[0]?.progress_message,
-      visits: state.events.filter(
-        (e) => e.phase === n.id && e.lifecycle === "started",
-      ).length,
-      selected: n.id === selected,
-      childCount: childrenByNode[n.id] ?? 0,
-      caption: nodeMigrationContext(state, n.id, migrationRuns).caption,
-      migrationName: nodeMigrationContext(state, n.id, migrationRuns).name,
-    },
-  }));
+  const completion = completedRunEvent(state);
+  const nodes = topology.nodes.map((n) => {
+    const base = {
+      id: n.id,
+      position: positions[n.id],
+      // Keep measured sizes across event updates.
+      measured: measurements[n.id],
+    };
+    if (isBoundary(n.id)) {
+      return {
+        ...base,
+        type: "boundary",
+        focusable: false,
+        data: {
+          outcome:
+            n.id === "__end__" && completion ? eventOutcome(completion) : null,
+        },
+      };
+    }
+    return {
+      ...base,
+      type: "workflow",
+      data: {
+        runId: state.runId,
+        showHistory: showsHistory(n.id),
+        history: nodeExecutionHistory(state, n.id, migrationRuns),
+        label: label(n.id),
+        status: nodeStatus(state, n.id),
+        active: n.id === activePhase,
+        progressMessage: Object.values(state.visits)
+          .filter((visit) => visit.phase === n.id)
+          .sort((a, b) => b.sequence - a.sequence)[0]?.progress_message,
+        visits: state.events.filter(
+          (e) => e.phase === n.id && e.lifecycle === "started",
+        ).length,
+        selected: n.id === selected,
+        childCount: childrenByNode[n.id] ?? 0,
+        caption: nodeMigrationContext(state, n.id, migrationRuns).caption,
+        migrationName: nodeMigrationContext(state, n.id, migrationRuns).name,
+      },
+    };
+  });
   const edges = topology.edges.map((e, i) => {
     const observed = state.transitions.includes(`${e.source}→${e.target}`);
     return {
@@ -272,7 +316,9 @@ export function WorkflowGraph({
       nodesDraggable={false}
       nodesConnectable={false}
       elementsSelectable={false}
-      onNodeClick={(_, node) => onSelect(node.id)}
+      onNodeClick={(_, node) => {
+        if (node.type === "workflow") onSelect(node.id);
+      }}
       proOptions={{ hideAttribution: false }}
     >
       <Background color="#cfd3ca" gap={22} size={1} />

@@ -473,3 +473,115 @@ it("follows the latest unfinished step and stops when updates disconnect or exec
   view.rerender(<WorkflowGraph {...props} state={state} />);
   expect(indicator()?.getAttribute("aria-label")).toContain("analyze");
 });
+
+it.each(["run", "finish_run"])(
+  "renders compact, non-interactive boundaries and marks End after %s completes",
+  (phase) => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    const props = {
+      topology: {
+        kind: "modernization" as const,
+        version: "1",
+        historical: true,
+        nodes: [
+          { id: "__start__", label: "Start" },
+          { id: "analyze", label: "Analyze" },
+          { id: "__end__", label: "End" },
+        ],
+        edges: [
+          { source: "__start__", target: "analyze", conditional: false },
+          { source: "analyze", target: "__end__", conditional: false },
+        ],
+      },
+      selected: null,
+      onSelect: vi.fn(),
+      childrenByNode: {},
+    };
+    const complete: MonitorEvent = {
+      schema_version: 1,
+      run_id: "run",
+      event_id: "completed",
+      execution_id: "terminal",
+      sequence: 1,
+      timestamp: "2026-12-11T00:00:00Z",
+      phase,
+      lifecycle: "completed",
+      outcome: "completed",
+      generation: 0,
+    };
+    const view = render(<WorkflowGraph {...props} state={emptyState()} />);
+    const start = screen.getByText("Start");
+    expect(start.closest(".workflow-boundary")).toBeTruthy();
+    const end = screen.getByText("End");
+    expect(end.closest(".workflow-boundary")).toBeTruthy();
+    expect(
+      start.closest(".react-flow__node")?.getAttribute("style"),
+    ).not.toEqual(end.closest(".react-flow__node")?.getAttribute("style"));
+    expect(screen.queryByLabelText("Inspect Start")).toBeNull();
+    expect(screen.queryByLabelText("Inspect End")).toBeNull();
+    fireEvent.click(start);
+    fireEvent.click(screen.getByText("End"));
+    expect(props.onSelect).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Inspect analyze")).toBeTruthy();
+
+    view.rerender(
+      <WorkflowGraph
+        {...props}
+        state={applyEvents(emptyState(), [complete])}
+      />,
+    );
+    expect(
+      screen.getByText("End · Completed").closest(".status-completed"),
+    ).toBeTruthy();
+
+    const resumed: MonitorEvent = {
+      ...complete,
+      event_id: "restart",
+      execution_id: "restarted",
+      phase: "analyze",
+      sequence: 2,
+      lifecycle: "started",
+      outcome: null,
+      generation: 1,
+    };
+    view.rerender(
+      <WorkflowGraph
+        {...props}
+        state={applyEvents(emptyState(), [complete, resumed])}
+      />,
+    );
+    expect(screen.queryByText("End · Completed")).toBeNull();
+    expect(screen.getByText("End")).toBeTruthy();
+
+    const blocked = {
+      ...complete,
+      outcome: "needs_review",
+      failure_reason: "Dependency upgrade is blocked",
+    };
+    view.rerender(
+      <WorkflowGraph {...props} state={applyEvents(emptyState(), [blocked])} />,
+    );
+    expect(screen.getByText("End · Review required")).toBeTruthy();
+    expect(screen.queryByText("End · Completed")).toBeNull();
+
+    const findings = {
+      ...blocked,
+      failure_reason:
+        "Executable objectives verified; remaining findings require review",
+    };
+    view.rerender(
+      <WorkflowGraph
+        {...props}
+        state={applyEvents(emptyState(), [findings])}
+      />,
+    );
+    expect(screen.getByText("End · Completed with findings")).toBeTruthy();
+  },
+);

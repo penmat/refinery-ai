@@ -242,6 +242,17 @@ export function nodeStatus(state: State, phase: string): string | null {
         : "completed";
   return event.lifecycle;
 }
+export function completedRunEvent(state: State) {
+  const last = state.events.at(-1);
+  return [...state.events]
+    .reverse()
+    .find(
+      (e) =>
+        (e.phase === "finish_run" || e.phase === "run") &&
+        e.lifecycle === "completed" &&
+        e.generation === last?.generation,
+    );
+}
 export function summarize(
   state: State,
   children: Pick<
@@ -255,14 +266,7 @@ export function summarize(
   >[] = [],
 ) {
   const last = state.events.at(-1);
-  const terminal = [...state.events]
-    .reverse()
-    .find(
-      (e) =>
-        (e.phase === "finish_run" || e.phase === "run") &&
-        e.lifecycle === "completed" &&
-        e.generation === last?.generation,
-    );
+  const terminal = completedRunEvent(state);
   const first = state.events[0];
   const recordedSpan =
     first && last

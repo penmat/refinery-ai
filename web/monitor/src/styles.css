@@ -463,6 +463,27 @@ p {
 .legend-dot.failure {
   background: #ba7b66;
 }
+.workflow-boundary {
+  display: grid;
+  place-items: center;
+}
+.workflow-boundary-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid #d7dfcc;
+  border-radius: 999px;
+  background: #f7f9f3;
+  color: #55694b;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.workflow-boundary > .status-completed {
+  color: #36694f;
+}
 .workflow-node {
   width: 220px;
   height: 76px;
