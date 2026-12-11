@@ -140,11 +140,9 @@ function WorkflowBoundary({ id, data }: NodeProps) {
   const description = outcome
     ? outcomeLabel(outcome).replace(/^./, (initial) => initial.toUpperCase())
     : null;
-  const Icon = !outcome
-    ? Circle
-    : outcome === "completed" || outcome === "completed_with_findings"
-      ? Check
-      : AlertCircle;
+  const completed =
+    outcome === "completed" || outcome === "completed_with_findings";
+  const PendingIcon = outcome ? AlertCircle : Circle;
   return (
     <div className="workflow-boundary" style={BOUNDARY_SIZE}>
       {!start && <Handle type="target" position={Position.Top} />}
@@ -152,7 +150,13 @@ function WorkflowBoundary({ id, data }: NodeProps) {
         className={`workflow-boundary-label ${outcome ? `status-${outcome.replaceAll("_", "-")}` : ""}`}
         aria-live={start ? undefined : "polite"}
       >
-        <Icon size={13} aria-hidden="true" />
+        {completed ? (
+          <span className="boundary-completion-icon" aria-hidden="true">
+            <Check size={15} />
+          </span>
+        ) : (
+          <PendingIcon size={13} aria-hidden="true" />
+        )}
         {start ? "Start" : description ? `End · ${description}` : "End"}
       </span>
       {start && <Handle type="source" position={Position.Bottom} />}

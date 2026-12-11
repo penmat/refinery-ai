@@ -521,6 +521,7 @@ it.each(["run", "finish_run"])(
     expect(start.closest(".workflow-boundary")).toBeTruthy();
     const end = screen.getByText("End");
     expect(end.closest(".workflow-boundary")).toBeTruthy();
+    expect(end.querySelector(".lucide-circle")).toBeTruthy();
     expect(
       start.closest(".react-flow__node")?.getAttribute("style"),
     ).not.toEqual(end.closest(".react-flow__node")?.getAttribute("style"));
@@ -537,8 +538,10 @@ it.each(["run", "finish_run"])(
         state={applyEvents(emptyState(), [complete])}
       />,
     );
+    const completedEnd = screen.getByText("End · Completed");
+    expect(completedEnd.closest(".status-completed")).toBeTruthy();
     expect(
-      screen.getByText("End · Completed").closest(".status-completed"),
+      completedEnd.querySelector(".boundary-completion-icon .lucide-check"),
     ).toBeTruthy();
 
     const resumed: MonitorEvent = {
@@ -568,7 +571,11 @@ it.each(["run", "finish_run"])(
     view.rerender(
       <WorkflowGraph {...props} state={applyEvents(emptyState(), [blocked])} />,
     );
-    expect(screen.getByText("End · Review required")).toBeTruthy();
+    expect(
+      screen
+        .getByText("End · Review required")
+        .querySelector(".lucide-circle-alert"),
+    ).toBeTruthy();
     expect(screen.queryByText("End · Completed")).toBeNull();
 
     const findings = {
@@ -582,6 +589,10 @@ it.each(["run", "finish_run"])(
         state={applyEvents(emptyState(), [findings])}
       />,
     );
-    expect(screen.getByText("End · Completed with findings")).toBeTruthy();
+    expect(
+      screen
+        .getByText("End · Completed with findings")
+        .querySelector(".boundary-completion-icon .lucide-check"),
+    ).toBeTruthy();
   },
 );

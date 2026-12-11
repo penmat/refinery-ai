@@ -484,6 +484,15 @@ p {
 .workflow-boundary > .status-completed {
   color: #36694f;
 }
+.boundary-completion-icon {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+  background: #e0ecd6;
+  color: #36694f;
+}
 .workflow-node {
   width: 220px;
   height: 76px;
