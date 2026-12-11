@@ -70,7 +70,8 @@ def test_full_run_plans_remaining_security_and_preserves_original(tmp_path, monk
 
 def test_final_coverage_is_recorded_on_final_assessment(tmp_path, monkeypatch):
     from refinery_ai.assessment.engine import AssessmentEngine
-    from refinery_ai.monitor.models import AssessmentScore, MonitorEvent
+    from refinery_ai.monitor.journals import JournalCatalog
+    from refinery_ai.monitor.models import AssessmentScore
     from refinery_ai.monitor.recording import modernization_monitor_id
     from refinery_ai.test_coverage import InitialTestCoverage
 
@@ -86,17 +87,21 @@ def test_final_coverage_is_recorded_on_final_assessment(tmp_path, monkeypatch):
 
     runner.run(plan.plan_id, apply=True)
 
-    path = (
-        tmp_path
-        / ".refinery/modernization-events"
-        / f"{modernization_monitor_id(plan.plan_id)}.jsonl"
+    snapshot = JournalCatalog(tmp_path, Settings().state_directory).snapshot(
+        modernization_monitor_id(plan.plan_id)
     )
-    events = [MonitorEvent.model_validate_json(line) for line in path.read_text().splitlines()]
-    assert [
-        event.analysis.assessment_score.test_coverage
-        for event in events
-        if event.analysis and event.analysis.assessment_score
-    ][-1] == reading
+    assert ("analyze", "verify") in {(e.source, e.target) for e in snapshot.topology.edges}
+    assert [(e.phase, e.lifecycle) for e in snapshot.events if e.lifecycle != "progress"] == [
+        ("analyze", "started"),
+        ("analyze", "completed"),
+        ("verify", "started"),
+        ("verify", "completed"),
+        ("run", "completed"),
+    ]
+    final = snapshot.events[-2]
+    assert final.analysis
+    assert final.analysis.assessment_score
+    assert final.analysis.assessment_score.test_coverage == reading
 
 
 def test_unsupported_unchanged_findings_do_not_replan_on_resume(tmp_path, monkeypatch):

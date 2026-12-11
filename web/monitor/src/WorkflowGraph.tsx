@@ -221,7 +221,17 @@ export function WorkflowGraph({
           : { width: 260, height: showsHistory(n.id) ? 360 : 120 },
       ),
     );
-    topology.edges.forEach((e) => graph.setEdge(e.source, e.target));
+    const hasFinalVerification =
+      topology.kind === "modernization" &&
+      graph.hasNode("migrate") &&
+      graph.hasNode("verify");
+    topology.edges.forEach(({ source, target }) => {
+      if (hasFinalVerification && source === "verify" && target === "plan")
+        return;
+      graph.setEdge(source, target);
+    });
+    // Place final verification below migration. The retry edge to Plan is still rendered.
+    if (hasFinalVerification) graph.setEdge("migrate", "verify");
     dagre.layout(graph);
     return Object.fromEntries(
       topology.nodes.map((n) => {

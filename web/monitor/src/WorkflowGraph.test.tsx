@@ -596,3 +596,56 @@ it.each(["run", "finish_run"])(
     ).toBeTruthy();
   },
 );
+
+it("places final Verify after Migrate even when verification can return to planning", () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const nodes = [
+    "__start__",
+    "analyze",
+    "plan",
+    "migrate",
+    "verify",
+    "__end__",
+  ];
+  const edges = [
+    ["__start__", "analyze"],
+    ["analyze", "plan"],
+    ["analyze", "verify"],
+    ["plan", "migrate"],
+    ["migrate", "analyze"],
+    ["verify", "plan"],
+    ["verify", "__end__"],
+  ];
+  render(
+    <WorkflowGraph
+      topology={{
+        kind: "modernization",
+        version: "1",
+        historical: true,
+        nodes: nodes.map((id) => ({ id, label: id })),
+        edges: edges.map(([source, target]) => ({
+          source,
+          target,
+          conditional: true,
+        })),
+      }}
+      state={emptyState()}
+      selected={null}
+      onSelect={() => {}}
+      childrenByNode={{}}
+    />,
+  );
+  const top = (id: string) => {
+    const transform = screen.getByTestId(`rf__node-${id}`).style.transform;
+    return Number(transform.match(/translate\([^,]+, ([\d.]+)px\)/)?.[1]);
+  };
+  expect(top("verify")).toBeGreaterThan(top("migrate"));
+  expect(top("__end__")).toBeGreaterThan(top("verify"));
+});

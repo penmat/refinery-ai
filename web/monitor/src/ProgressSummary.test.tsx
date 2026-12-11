@@ -192,3 +192,26 @@ it("updates the summary from pending to measured coverage and keeps unavailable 
   expect(initial.getByText("Line coverage: Unavailable")).toBeTruthy();
   expect(screen.getByText(unavailable.reason)).toBeTruthy();
 });
+
+it("shows the final verification reading and its measured test coverage", () => {
+  const final = { ...reading(3, "21", "3.5", 83), phase: "verify" };
+  final.analysis!.assessment_score!.test_coverage = {
+    status: "available",
+    line_percent: 88.4,
+    branch_percent: 71.1,
+    reason: "",
+  };
+  render(
+    <ProgressSummary
+      coverage={unavailable}
+      events={[reading(1, "8", "2.6", 52), reading(2, "21", "3.5", 80), final]}
+    />,
+  );
+  expect(
+    within(
+      screen.getByRole("button", { name: /Modernization score/ }),
+    ).getByText("83/100"),
+  ).toBeTruthy();
+  expect(screen.getByText("Line coverage: 88.4%")).toBeTruthy();
+  expect(screen.getByText("Branch coverage: 71.1%")).toBeTruthy();
+});

@@ -217,7 +217,16 @@ class JournalCatalog:
             candidate = GraphTopology.model_validate_json(self._metadata(run_id))
             if candidate.kind != kind:
                 raise ValueError("Topology kind does not match run")
-            topology = candidate
+            if (
+                kind == "modernization"
+                and all(node.id != "verify" for node in candidate.nodes)
+                and any(event.phase == "verify" for event in events)
+            ):
+                diagnostics.append(
+                    "Run resumed with a verification step; showing current workflow definition"
+                )
+            else:
+                topology = candidate
         except FileNotFoundError:
             pass  # Legacy journal without saved topology.
         except (OSError, ValueError):

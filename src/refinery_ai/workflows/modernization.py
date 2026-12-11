@@ -14,6 +14,7 @@ from refinery_ai.inspectors.sonarqube.session import sonarqube_run_session
 from refinery_ai.models import RecipePlan, RunStatus
 from refinery_ai.modernization.batching import plan_batch
 from refinery_ai.modernization.evidence import ProjectEvidence
+from refinery_ai.modernization.followup import MAX_FOLLOWUPS
 from refinery_ai.modernization.models import ModernizationIntentPlan
 from refinery_ai.modernization.progress import (
     ModernizationProgress,
@@ -56,6 +57,7 @@ class ModeGraphState(TypedDict, total=False):
     evidence: ProjectEvidence
     route: str
     result: ModernizationRunResult
+    verification_failed: bool
 
 
 def run_modernization_graph(
@@ -191,49 +193,58 @@ def run_modernization_graph(
                         "evidence": evidence,
                     }
                 return {"evidence": evidence, "route": "plan"}
-            report_progress("Verifying final build and tests")
-            verified, test_coverage = runner.verify_final(intent)
-            if not verified:
-                return {"result": finish("Final build/tests did not pass"), "evidence": evidence}
-            final = runner.collect(intent)
-            record_coverage(final)
-            if (final.revision, final.build_fingerprint, final.source_fingerprint) != observed:
-                raise ValueError("Inputs changed during final verification; regenerate plan")
-            if final.assessment_score is not None:
-                final.assessment_score = final.assessment_score.model_copy(
-                    update={"test_coverage": test_coverage}
-                )
-            progress.objectives = check_objectives(
-                intent, final, runner.receipts(progress), runner.settings.state_directory
-            )
-            apply_stalled_objectives(intent, progress, progress.objectives)
-            store.save(progress)
-            if not all(
-                p.status in {"satisfied", "advisory", "deferred"} for p in progress.objectives
-            ):
-                return {
-                    "result": finish("Final objective verification is incomplete"),
-                    "evidence": final,
-                }
-            if runner.needs_followup(intent, final, progress):
-                if progress.cycles >= max_cycles:
-                    return {
-                        "result": finish("Maximum modernization cycle count reached"),
-                        "evidence": final,
-                    }
-                return {"evidence": final, "route": "plan"}
-            return {
-                "result": finish(
-                    "All executable objectives and final build/tests verified", "completed"
-                ),
-                "evidence": final,
-            }
+            return {"evidence": evidence, "route": "verify"}
         if progress.cycles >= max_cycles:
             return {
                 "result": finish("Maximum modernization cycle count reached"),
                 "evidence": evidence,
             }
         return {"evidence": evidence, "route": "plan"}
+
+    def verify(state: ModeGraphState) -> ModeGraphState:
+        assert intent is not None and progress is not None
+        evidence = state["evidence"]
+        observed = (evidence.revision, evidence.build_fingerprint, evidence.source_fingerprint)
+        report_progress("Verifying final build and tests")
+        verified, test_coverage = runner.verify_final(intent)
+        if not verified:
+            return {
+                "result": finish("Final build/tests did not pass"),
+                "evidence": evidence,
+                "verification_failed": True,
+            }
+        report_progress("Rechecking project after the final build and tests")
+        final = runner.collect(intent)
+        record_coverage(final)
+        if (final.revision, final.build_fingerprint, final.source_fingerprint) != observed:
+            raise ValueError("Inputs changed during final verification; regenerate plan")
+        if final.assessment_score is not None:
+            final.assessment_score = final.assessment_score.model_copy(
+                update={"test_coverage": test_coverage}
+            )
+        progress.objectives = check_objectives(
+            intent, final, runner.receipts(progress), runner.settings.state_directory
+        )
+        apply_stalled_objectives(intent, progress, progress.objectives)
+        store.save(progress)
+        if not all(p.status in {"satisfied", "advisory", "deferred"} for p in progress.objectives):
+            return {
+                "result": finish("Final objective verification is incomplete"),
+                "evidence": final,
+            }
+        if runner.needs_followup(intent, final, progress):
+            if progress.cycles >= max_cycles:
+                return {
+                    "result": finish("Maximum modernization cycle count reached"),
+                    "evidence": final,
+                }
+            return {"evidence": final, "route": "plan"}
+        return {
+            "result": finish(
+                "All executable objectives and final build/tests verified", "completed"
+            ),
+            "evidence": final,
+        }
 
     def plan(state: ModeGraphState) -> ModeGraphState:
         nonlocal intent, progress, root_intent
@@ -384,7 +395,7 @@ def run_modernization_graph(
                     )
                 reporter.emit(
                     name,
-                    "completed",
+                    "failed" if update.get("verification_failed") else "completed",
                     execution_id,
                     outcome=update["result"].status if "result" in update else None,
                     failure_reason=(
@@ -411,7 +422,10 @@ def run_modernization_graph(
         return invoke
 
     graph = build_modernization_graph(
-        observed("analyze", analyze), observed("plan", plan), observed("migrate", migrate)
+        observed("analyze", analyze),
+        observed("plan", plan),
+        observed("migrate", migrate),
+        observed("verify", verify),
     )
     try:
         save_topology(store.state_root, reporter.run_id, graph_topology(graph, "modernization"))
@@ -426,7 +440,10 @@ def run_modernization_graph(
         graph_completed = False
         try:
             with sonarqube_run_session():
-                result = graph.invoke({}, config={"recursion_limit": max_cycles * 4 + 10})
+                # A final check can send us back to planning for each supported follow-up.
+                result = graph.invoke(
+                    {}, config={"recursion_limit": max_cycles * 4 + 11 + MAX_FOLLOWUPS}
+                )
                 graph_completed = True
         except BaseException as error:
             if graph_completed:
@@ -450,17 +467,20 @@ def run_modernization_graph(
         reporter.close()
 
 
-def build_modernization_graph(analyze: Any = None, plan: Any = None, migrate: Any = None) -> Any:
+def build_modernization_graph(
+    analyze: Any = None, plan: Any = None, migrate: Any = None, verify: Any = None
+) -> Any:
     """Build execution and fallback monitor topology from the same graph definition."""
     graph = StateGraph(ModeGraphState)
     graph.add_node("analyze", analyze or (lambda state: {}))
     graph.add_node("plan", plan or (lambda state: {}))
     graph.add_node("migrate", migrate or (lambda state: {}))
+    graph.add_node("verify", verify or (lambda state: {}))
     graph.add_edge(START, "analyze")
     graph.add_conditional_edges(
         "analyze",
         lambda s: END if "result" in s else s["route"],
-        [END, "migrate", "plan"],
+        [END, "migrate", "plan", "verify"],
     )
     graph.add_conditional_edges(
         "plan",
@@ -470,4 +490,5 @@ def build_modernization_graph(analyze: Any = None, plan: Any = None, migrate: An
     graph.add_conditional_edges(
         "migrate", lambda s: END if "result" in s else "analyze", [END, "analyze"]
     )
+    graph.add_conditional_edges("verify", lambda s: END if "result" in s else "plan", [END, "plan"])
     return graph.compile()

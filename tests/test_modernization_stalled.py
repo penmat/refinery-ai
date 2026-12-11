@@ -157,6 +157,13 @@ def test_deferred_optional_work_does_not_hide_failing_final_tests(tmp_path):
     assert result.message == "Final build/tests did not pass"
     assert verified == [True]
     assert result.status == "needs_review"
+    events = JournalCatalog(tmp_path, Settings().state_directory).snapshot(plan.plan_id).events
+    assert [(e.phase, e.lifecycle) for e in events if e.lifecycle != "progress"][-3:] == [
+        ("verify", "started"),
+        ("verify", "failed"),
+        ("run", "completed"),
+    ]
+    assert events[-2].failure_reason == result.message
 
 
 def test_changed_definition_is_not_silently_deferred(tmp_path):

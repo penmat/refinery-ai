@@ -183,3 +183,37 @@ def test_recipe_summary_deduplicates_recovered_steps(tmp_path):
         )
     )
     assert JournalCatalog(tmp_path, Path(".refinery")).snapshot("a" * 32).run.verified_recipes == 2
+
+
+def test_resumed_legacy_modernization_shows_verify_after_it_appears(tmp_path):
+    from refinery_ai.monitor.models import GraphTopology, TopologyNode
+    from refinery_ai.monitor.recording import ProfileReporter
+    from refinery_ai.monitor.topology import save_topology
+
+    run_id = "a" * 32
+    root = tmp_path / ".refinery"
+    previous = GraphTopology(
+        kind="modernization",
+        version="legacy",
+        nodes=[TopologyNode(id="analyze", label="Analyze")],
+        edges=[],
+    )
+    reporter = ProfileReporter(root, run_id, "full · Java 21", kind="modernization")
+    reporter.emit("analyze", "completed", "old-analysis")
+    reporter.emit("run", "completed", "old-run", outcome="completed")
+    reporter.close()
+    save_topology(root, run_id, previous)
+    catalog = JournalCatalog(tmp_path, Path(".refinery"))
+    assert catalog.snapshot(run_id).topology == previous
+
+    reporter = ProfileReporter(root, run_id, "full · Java 21", kind="modernization")
+    reporter.emit("verify", "started", "final-verification")
+    reporter.close()
+
+    resumed = catalog.snapshot(run_id)
+    assert not resumed.topology.historical
+    assert any(node.id == "verify" for node in resumed.topology.nodes)
+    assert (
+        GraphTopology.model_validate_json((root / f"monitor-topologies/{run_id}.json").read_text())
+        == previous
+    )

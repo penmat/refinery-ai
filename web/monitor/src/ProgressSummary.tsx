@@ -40,7 +40,9 @@ export function ProgressSummary({
   coverage: CoverageResult;
 }) {
   const readings = events.filter(
-    (event) => event.phase === "analyze" && event.lifecycle === "completed",
+    (event) =>
+      (event.phase === "analyze" || event.phase === "verify") &&
+      event.lifecycle === "completed",
   );
   const starting = readings[0];
   const current = readings.at(-1);

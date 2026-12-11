@@ -17,8 +17,9 @@ independently.
 
 Select a saved run to inspect its graph, individual node visits, recipe checkpoints, and activity.
 
-- **Mode runs** (`minimal`, `recommended`, `full`) show an outer graph with analysis, batch
-  planning, and migration visits. Final build checks are part of the analysis visit.
+- **Mode runs** (`minimal`, `recommended`, `full`) show analysis, batch planning, migration, and
+  final verification. Verify runs the final build and tests and refreshes the assessment.
+  If that assessment finds supported follow-up work, the graph returns to planning.
 - **The migration node** includes recipe history and links to each child migration graph, with
   verification, repairs, checkpoints, and publication. Child migrations link back to their parent.
 - Execution monitoring starts when a saved destination is run; choosing the destination is
@@ -28,7 +29,8 @@ Select a saved run to inspect its graph, individual node visits, recipe checkpoi
 
 - Journals without parent identity stay standalone unless a new parent links them.
 - New runs save their graph definition. Older runs show the current definition as a labeled
-  fallback.
+  fallback. If a resumed run records Verify with an older graph, the monitor serves the current
+  definition and keeps the original recording.
 
 ## Status, timing, and cost
 

@@ -95,7 +95,7 @@ def test_blocked_destination_is_visible_without_executing_nodes(tmp_path):
     assert not any(e.phase == "migrate" for e in snapshot.events)
 
 
-def test_final_analysis_visit_keeps_discovery_summary(tmp_path):
+def test_final_verify_visit_keeps_discovery_summary(tmp_path):
     plan = intent(tmp_path)
     IntentPlanStore(tmp_path).save(plan)
     observed = evidence(tmp_path)
@@ -109,7 +109,7 @@ def test_final_analysis_visit_keeps_discovery_summary(tmp_path):
     )
     runner.run(plan.plan_id, apply=True)
     snapshot = JournalCatalog(tmp_path, Settings().state_directory).snapshot(plan.plan_id)
-    last = [e for e in snapshot.events if e.phase == "analyze" and e.lifecycle == "completed"][-1]
+    last = next(e for e in snapshot.events if e.phase == "verify" and e.lifecycle == "completed")
     assert last.analysis.java_version == "21"
     assert last.analysis.assessment_score == observed.assessment_score
     assert last.analysis.module_versions == observed.module_versions
@@ -193,12 +193,14 @@ def test_dangling_visit_closes_in_its_original_generation(tmp_path):
     assert any(e.lifecycle == "interrupted" and e.execution_id == "old" for e in events)
 
 
-def test_analysis_progress_is_visible_before_collection_returns(tmp_path):
+def test_collection_progress_is_visible_in_analyze_and_verify(tmp_path):
     from refinery_ai.progress import report_progress
 
     plan = intent(tmp_path)
     IntentPlanStore(tmp_path).save(plan)
     catalog = JournalCatalog(tmp_path, Settings().state_directory)
+
+    phases = []
 
     def collect():
         report_progress("Analyzing dependencies")
@@ -212,13 +214,14 @@ def test_analysis_progress_is_visible_before_collection_returns(tmp_path):
             start.execution_id,
             start.generation,
         )
-        assert start.phase == "analyze"
+        phases.append(start.phase)
         return evidence(tmp_path)
 
     result = ModernizationRunner(
         tmp_path, Settings(), collect=collect, verify_final=lambda: True
     ).run(plan.plan_id, apply=True)
     assert result.status == "completed"
+    assert phases == ["analyze", "verify"]
     before = len(catalog.snapshot(plan.plan_id).events)
     report_progress("Outside graph")
     assert len(catalog.snapshot(plan.plan_id).events) == before
@@ -277,10 +280,12 @@ def test_new_request_is_monitored_before_destination_exists(tmp_path, monkeypatc
         "analyze",
         "plan",
         "migrate",
+        "verify",
     }
     assert any(e.phase == "plan" and e.lifecycle == "usage" for e in snapshot.events)
     assert calls[:2] == ["analyze", "resolve"]
     assert ("migrate" in calls) != blocked
+    assert any(e.phase == "verify" for e in snapshot.events) != blocked
     if blocked:
         assert snapshot.events[-1].failure_reason == result.message
         assert (
