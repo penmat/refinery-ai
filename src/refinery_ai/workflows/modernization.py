@@ -206,8 +206,7 @@ def run_modernization_graph(
         evidence = state["evidence"]
         observed = (evidence.revision, evidence.build_fingerprint, evidence.source_fingerprint)
         report_progress("Verifying final build and tests")
-        verified, test_coverage = runner.verify_final(intent)
-        if not verified:
+        if not runner.verify_final(intent):
             return {
                 "result": finish("Final build/tests did not pass"),
                 "evidence": evidence,
@@ -218,10 +217,6 @@ def run_modernization_graph(
         record_coverage(final)
         if (final.revision, final.build_fingerprint, final.source_fingerprint) != observed:
             raise ValueError("Inputs changed during final verification; regenerate plan")
-        if final.assessment_score is not None:
-            final.assessment_score = final.assessment_score.model_copy(
-                update={"test_coverage": test_coverage}
-            )
         progress.objectives = check_objectives(
             intent, final, runner.receipts(progress), runner.settings.state_directory
         )

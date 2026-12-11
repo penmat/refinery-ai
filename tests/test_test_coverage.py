@@ -186,19 +186,19 @@ def test_final_verification_runs_nested_maven_commands_from_repository(tmp_path,
     monkeypatch.setattr("refinery_ai.discovery.discover", lambda root: project)
     monkeypatch.setattr(JdkResolver, "environment", lambda self, version: None)
 
+    commands = []
+
     def verify(repository, command, **kwargs):
         assert repository == tmp_path
-        assert command[1:3] == ["-f", "app/pom.xml"]
-        if any(arg.endswith(":report") for arg in command):
-            report(tmp_path, "app")
+        commands.append(command)
         return VerificationResult(command=command, exit_code=0, duration_seconds=0)
 
     monkeypatch.setattr("refinery_ai.verification.verify", verify)
     runner = ModernizationRunner(tmp_path, Settings())
-    green, reading = runner.verify_final(SimpleNamespace(requested_jdk=21))
+    green = runner.verify_final(SimpleNamespace(requested_jdk=21))
 
-    assert green
-    assert reading.line_percent == 62
+    assert commands == [["mvn", "-f", "app/pom.xml", "clean", "test"]]
+    assert green is True
 
 
 def test_gradle_configuration_is_temporary_and_forces_fresh_test_execution(tmp_path):

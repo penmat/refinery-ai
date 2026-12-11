@@ -73,7 +73,7 @@ it("does not label starting deductions as remaining when the current assessment 
   expect(screen.getByText("Starting assessment deductions")).toBeTruthy();
 });
 
-it("shows measured line coverage and unavailable branch coverage alongside the score", () => {
+it("omits current test coverage from the scorecard for saved assessments", () => {
   const latest: AssessmentScore = {
     ...score("last", 78),
     test_coverage: {
@@ -84,13 +84,8 @@ it("shows measured line coverage and unavailable branch coverage alongside the s
     },
   };
   render(<Scorecard assessments={[score("first", 62), latest]} />);
-  expect(screen.getByText("Line coverage: 0%")).toBeTruthy();
-  expect(screen.getByText("Branch coverage: Unavailable")).toBeTruthy();
+  expect(
+    screen.queryByRole("group", { name: "Current test coverage" }),
+  ).toBeNull();
   expect(screen.getByText("+16 points")).toBeTruthy();
-});
-
-it("shows both coverage readings as unavailable for a saved score without measurements", () => {
-  render(<Scorecard assessments={[score("first", 62), score("last", 78)]} />);
-  expect(screen.getByText("Line coverage: Unavailable")).toBeTruthy();
-  expect(screen.getByText("Branch coverage: Unavailable")).toBeTruthy();
 });

@@ -1,6 +1,5 @@
 import { useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { TestCoverage } from "./InitialTestCoverage";
 import type { AssessmentScore } from "./state";
 
 const number = (value: number) =>
@@ -113,12 +112,6 @@ export function Scorecard({
         </span>
         <ChevronDown size={16} aria-hidden="true" />
       </button>
-      {latest && (
-        <TestCoverage
-          coverage={latest.test_coverage}
-          label="Current test coverage"
-        />
-      )}
       <div id={detailsId} className="scorecard-details" hidden={!open}>
         <table>
           <caption>Assessment breakdown</caption>

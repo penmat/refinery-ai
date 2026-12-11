@@ -68,22 +68,22 @@ def test_full_run_plans_remaining_security_and_preserves_original(tmp_path, monk
     assert intent_digest(IntentPlanStore(tmp_path).load(plan.plan_id)) == digest
 
 
-def test_final_coverage_is_recorded_on_final_assessment(tmp_path, monkeypatch):
+def test_verify_node_records_final_assessment_without_test_coverage(tmp_path):
     from refinery_ai.assessment.engine import AssessmentEngine
     from refinery_ai.monitor.journals import JournalCatalog
     from refinery_ai.monitor.models import AssessmentScore
     from refinery_ai.monitor.recording import modernization_monitor_id
-    from refinery_ai.test_coverage import InitialTestCoverage
 
     plan, current = case(tmp_path)
     current.vulnerabilities = {}
     current.findings["dependencies"] = []
     current.assessment_score = AssessmentScore.from_assessment(AssessmentEngine().assess(tmp_path))
-    reading = InitialTestCoverage(status="available", line_percent=88.4, branch_percent=71.1)
     runner = ModernizationRunner(
-        tmp_path, Settings(), collect=lambda: current.model_copy(deep=True)
+        tmp_path,
+        Settings(),
+        collect=lambda: current.model_copy(deep=True),
+        verify_final=lambda: True,
     )
-    monkeypatch.setattr(runner, "verify_final", lambda intent: (True, reading))
 
     runner.run(plan.plan_id, apply=True)
 
@@ -101,7 +101,7 @@ def test_final_coverage_is_recorded_on_final_assessment(tmp_path, monkeypatch):
     final = snapshot.events[-2]
     assert final.analysis
     assert final.analysis.assessment_score
-    assert final.analysis.assessment_score.test_coverage == reading
+    assert final.analysis.assessment_score.test_coverage is None
 
 
 def test_unsupported_unchanged_findings_do_not_replan_on_resume(tmp_path, monkeypatch):
