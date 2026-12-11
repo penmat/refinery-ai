@@ -1459,7 +1459,8 @@ dd {
   align-items: flex-end;
   gap: 10px;
 }
-.findings-link {
+.findings-link,
+.project-overview-line a {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1544,4 +1545,44 @@ dd {
   border: 1px solid #dce4d2;
   border-radius: 5px;
   padding: 7px 12px;
+}
+
+.project-overview-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 16px;
+  margin-bottom: 12px;
+  color: #53624c;
+  font-size: 12px;
+}
+.project-summary {
+  margin-bottom: 16px;
+}
+.project-summary-content {
+  max-height: 460px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: 8px 22px 20px;
+  color: #40583a;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.project-summary-content small {
+  color: #68745e;
+}
+.project-summary-content h4,
+.project-summary-content h5 {
+  margin: 16px 0 4px;
+}
+.project-summary-content p {
+  white-space: pre-line;
+  margin: 4px 0;
+}
+.project-summary-content ul {
+  margin: 4px 0;
+  padding-left: 22px;
+}
+.project-summary-content .indented {
+  margin-left: 16px;
 }

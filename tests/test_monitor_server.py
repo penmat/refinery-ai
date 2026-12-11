@@ -85,3 +85,46 @@ def test_run_list_identifies_the_monitored_repository_not_state_directory(tmp_pa
         data = client.get("/api/runs").json()
     assert data["project_name"] == "spring-petclinic-rest"
     assert data["runs"] == []
+
+
+@pytest.mark.parametrize("summary_format", ["md", "json"])
+def test_monitor_serves_saved_analysis_summary_without_a_run(tmp_path, summary_format):
+    from test_summary import summary_repository
+    from typer.testing import CliRunner
+
+    from refinery_ai.cli import app as cli
+
+    repository = summary_repository(tmp_path)
+    args = ["analyze", str(repository), "--no-dependencies", "--no-sonarqube"]
+    if summary_format == "json":
+        args.append("--json")
+    result = CliRunner().invoke(cli, args)
+    assert result.exit_code == 0, result.output
+
+    app = create_app(repository, Path(".refinery"), allowed_host="testserver")
+    with TestClient(app) as client:
+        runs = client.get("/api/runs").json()
+        assert runs["runs"] == []
+        assert runs["has_project_summary"] is True
+        response = client.get("/api/project-summary")
+        assert response.status_code == 200
+        assert "## External interfaces" in response.json()["markdown"]
+        assert "GET /orders" in response.json()["markdown"]
+        assert response.json()["saved_at"]
+
+
+def test_project_summary_is_optional_and_confined_to_owned_files(tmp_path):
+    repository = tmp_path / "repo"
+    state = repository / ".refinery"
+    state.mkdir(parents=True)
+    outside = tmp_path / "summary.md"
+    outside.write_text("outside repository")
+    app = create_app(repository, Path(".refinery"), allowed_host="testserver")
+    with TestClient(app) as client:
+        assert client.get("/api/runs").json()["has_project_summary"] is False
+        assert client.get("/api/project-summary").status_code == 404
+        (state / "summary.md").symlink_to(outside)
+        assert client.get("/api/runs").json()["has_project_summary"] is False
+        assert client.get("/api/project-summary").status_code == 404
+        (state / "summary.json").write_text("{}")
+        assert client.get("/api/project-summary").status_code == 422

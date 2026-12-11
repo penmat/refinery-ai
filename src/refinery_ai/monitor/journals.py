@@ -104,9 +104,10 @@ class JournalCatalog:
     def _metadata(self, run_id: str) -> bytes:
         return self._read_metadata("monitor-topologies", f"{run_id}.json")
 
-    def _read_metadata(self, directory: str, filename: str, max_bytes: int = MAX_LINE) -> bytes:
-        relative = f"{directory}/{filename}"
-        path = self._owned(relative)
+    def _read_metadata(
+        self, directory: str | None, filename: str, max_bytes: int = MAX_LINE
+    ) -> bytes:
+        path = self._owned(str(Path(directory or ".") / filename))
         if os.name != "posix":
             with path.open("rb") as stream:
                 data = stream.read(max_bytes + 1)
@@ -121,7 +122,7 @@ class JournalCatalog:
             if (root_stat.st_dev, root_stat.st_ino) != self.root_identity:
                 raise ValueError("State root changed")
             directory_fd = os.open(
-                directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd
+                directory or ".", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=root_fd
             )
             try:
                 file_fd = os.open(
@@ -138,6 +139,35 @@ class JournalCatalog:
                 os.close(directory_fd)
         finally:
             os.close(root_fd)
+
+    def project_summary_artifact(self) -> tuple[float, str] | None:
+        candidates = []
+        for filename in ("summary.md", "summary.json"):
+            try:
+                details = self._owned(filename).stat()
+                if stat.S_ISREG(details.st_mode):
+                    candidates.append((details.st_mtime, filename))
+            except (OSError, ValueError):
+                continue
+        return max(candidates, default=None)
+
+    def project_summary(self) -> tuple[str, float]:
+        from refinery_ai.summary.models import ProjectSummary
+        from refinery_ai.summary.reporting import summary_markdown
+
+        artifact = self.project_summary_artifact()
+        if artifact is None:
+            raise FileNotFoundError("No saved project summary")
+        saved_at, filename = artifact
+        data = self._read_metadata(None, filename, MAX_REPORT_BYTES)
+        if filename == "summary.json":
+            summary = ProjectSummary.model_validate_json(data)
+            markdown = summary_markdown(summary)
+        else:
+            markdown = data.decode("utf-8")
+        if not markdown.strip():
+            raise ValueError("Empty project summary")
+        return markdown, saved_at
 
     def findings(self, run_id: str, generation: int) -> RunFindingsReport:
         validate_run_id(run_id)

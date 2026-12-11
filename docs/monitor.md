@@ -16,6 +16,9 @@ independently.
 ## What it shows
 
 Select a saved run to inspect its graph, individual node visits, recipe checkpoints, and activity.
+The top line shows the project facts from the run's first analysis. **View project summary**
+opens the latest summary saved by `refinery analyze` for this repository, in Markdown or JSON.
+The monitor reads the saved report while the workflow continues.
 
 - **Mode runs** (`minimal`, `recommended`, `full`) show analysis, batch planning, migration, and
   final verification. Verify runs the final build and tests and refreshes the assessment.

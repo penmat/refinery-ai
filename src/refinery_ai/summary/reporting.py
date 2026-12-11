@@ -97,7 +97,9 @@ def summary_markdown(summary: ProjectSummary, *, terminal: bool = False) -> str:
                 f"{dependency_metrics.get('lowVulnerabilityCount', 0)} low, "
                 f"{dependency_metrics.get('unknownVulnerabilityCount', 0)} unknown)"
             )
-        if report_path := dependency_metrics.get("reportPath"):
+        if isinstance(dependency_metrics, dict) and (
+            report_path := dependency_metrics.get("reportPath")
+        ):
             lines.append(f"- Detailed findings: {report_path}")
         for diagnostic in summary.modernization.analyzer_diagnostics.get("dependencies", []):
             lines.append(f"- Diagnostic: {diagnostic}")

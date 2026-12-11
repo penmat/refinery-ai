@@ -722,3 +722,85 @@ it("identifies the repository before the selected run's mode and Java target", a
     }),
   ).toBeTruthy();
 });
+
+it("opens the saved project summary above the workflow on demand", async () => {
+  const run: Run = {
+    run_id: "a".repeat(32),
+    profile: "Full run",
+    kind: "modernization",
+    parent_run_id: null,
+    parent_execution_id: null,
+    status: "unknown",
+    first_seen: null,
+    last_seen: null,
+    event_count: 2,
+    diagnostics: [],
+  };
+  const analysis = (sequence: number, java: string) => ({
+    schema_version: 1,
+    run_id: run.run_id,
+    sequence,
+    timestamp: "2026-12-11T10:00:00Z",
+    event_id: String(sequence),
+    execution_id: String(sequence),
+    phase: "analyze",
+    lifecycle: "completed",
+    generation: 0,
+    analysis: {
+      java_version: java,
+      build_system: "maven",
+      frameworks: ["Spring Boot"],
+    },
+  });
+  const fetcher = vi.fn(async (path: string) => ({
+    ok: true,
+    json: async () => {
+      if (path === "/api/runs")
+        return { runs: [run], has_project_summary: true, diagnostics: [] };
+      if (path === "/api/project-summary")
+        return {
+          saved_at: "2026-12-11T10:00:00Z",
+          markdown:
+            "# Project Architecture Summary\n\n## External interfaces\n\n- GET /orders\n- <img src=x onerror=alert(1)>\n",
+        };
+      return {
+        run,
+        cursor: 2,
+        diagnostics: [],
+        events: [analysis(1, "8"), analysis(2, "21")],
+        topology: {
+          kind: "modernization",
+          version: "1",
+          historical: true,
+          nodes: [],
+          edges: [],
+        },
+      };
+    },
+  }));
+  vi.stubGlobal("fetch", fetcher);
+  vi.stubGlobal("EventSource", Stream);
+  const { container } = render(<App />);
+  const link = await screen.findByRole("link", {
+    name: "View project summary",
+  });
+  const line = within(screen.getByRole("region", { name: "Project overview" }));
+  await line.findByText("Initial project · Maven · Java 8 · Spring Boot");
+  expect(
+    fetcher.mock.calls.some(([path]) => path === "/api/project-summary"),
+  ).toBe(false);
+  fireEvent.click(link);
+  expect(
+    await screen.findByRole("heading", { name: "External interfaces" }),
+  ).toBeTruthy();
+  expect(screen.getByText("GET /orders")).toBeTruthy();
+  expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
+  expect(container.querySelector("img[src='x']")).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Close project summary" }),
+  );
+  expect(
+    screen.queryByRole("heading", { name: "External interfaces" }),
+  ).toBeNull();
+  expect(document.activeElement).toBe(link);
+});

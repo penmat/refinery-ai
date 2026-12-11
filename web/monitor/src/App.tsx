@@ -1,5 +1,6 @@
 import { FindingsPanel, type FindingsView } from "./FindingsPanel";
 import { ProgressSummary } from "./ProgressSummary";
+import { ProjectSummary } from "./ProjectSummary";
 import { selectInitialCoverage } from "./InitialTestCoverage";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -42,6 +43,7 @@ import { WorkflowGraph } from "./WorkflowGraph";
 export default function App() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [projectName, setProjectName] = useState<string | null>(null);
+  const [hasProjectSummary, setHasProjectSummary] = useState(false);
   const [selectedRun, setSelectedRun] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [state, setState] = useState<State>(emptyState);
@@ -71,6 +73,7 @@ export default function App() {
         if (controller.signal.aborted) return;
         setRuns(data.runs);
         setProjectName(data.project_name || null);
+        setHasProjectSummary(data.has_project_summary === true);
         setDiscoveryErrors(data.diagnostics);
         setSelectedRun((id) => id ?? data.runs[0]?.run_id ?? null);
       } catch (e) {
@@ -139,6 +142,12 @@ export default function App() {
     };
   }, [selectedRun, reload]);
   const current = snapshot?.run;
+  const initialAnalysis = state.events.find(
+    (event) =>
+      event.phase === "analyze" &&
+      event.lifecycle === "completed" &&
+      event.analysis,
+  )?.analysis;
   const children = useMemo(
     () =>
       runs.filter(
@@ -324,6 +333,11 @@ export default function App() {
               <Circle size={10} /> Local workspace
             </div>
           </div>
+          <ProjectSummary
+            available={hasProjectSummary}
+            projectName={projectName}
+            initialAnalysis={initialAnalysis}
+          />
           {discoveryErrors.map((text, i) => (
             <div className="error-banner" key={i}>
               <AlertCircle size={16} />

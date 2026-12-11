@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator, Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -89,9 +90,20 @@ def create_app(
         items = catalog.list_runs()
         return {
             "project_name": repository.resolve().name,
+            "has_project_summary": catalog.project_summary_artifact() is not None,
             "runs": items,
             "diagnostics": catalog.discovery_diagnostics,
         }
+
+    @app.get("/api/project-summary")
+    def project_summary() -> dict[str, str]:
+        try:
+            markdown, saved_at = catalog.project_summary()
+        except FileNotFoundError as error:
+            raise HTTPException(404, "No project summary was saved by Analyze") from error
+        except (OSError, ValueError) as error:
+            raise HTTPException(422, "The saved project summary could not be read") from error
+        return {"markdown": markdown, "saved_at": datetime.fromtimestamp(saved_at, UTC).isoformat()}
 
     def check_run(run_id: str) -> None:
         try:

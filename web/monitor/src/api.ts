@@ -6,10 +6,18 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return response.json() as Promise<T>;
 }
 export const listRuns = (signal?: AbortSignal) =>
-  get<{ project_name?: string; runs: Run[]; diagnostics: string[] }>(
-    "/api/runs",
-    signal,
-  );
+  get<{
+    project_name?: string;
+    has_project_summary?: boolean;
+    runs: Run[];
+    diagnostics: string[];
+  }>("/api/runs", signal);
+export interface ProjectSummaryReport {
+  markdown: string;
+  saved_at: string;
+}
+export const getProjectSummary = (signal?: AbortSignal) =>
+  get<ProjectSummaryReport>("/api/project-summary", signal);
 export const getSnapshot = (id: string, signal?: AbortSignal) =>
   get<Snapshot>(`/api/runs/${encodeURIComponent(id)}`, signal);
 
