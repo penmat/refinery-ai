@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { getProjectSummary, type ProjectSummaryReport } from "./api";
+import type { AnalysisSummary } from "./state";
 
 function SummaryContent({ markdown }: { markdown: string }) {
   return markdown
@@ -36,9 +37,54 @@ function SummaryContent({ markdown }: { markdown: string }) {
     });
 }
 
+function InitialProjectDetails({ analysis }: { analysis: AnalysisSummary }) {
+  const modules = Object.entries(analysis.module_versions ?? {});
+  const facts = [
+    analysis.build_system,
+    analysis.java_version && `Java ${analysis.java_version}`,
+    analysis.spring_boot_version &&
+      `Spring Boot ${analysis.spring_boot_version}`,
+    analysis.frameworks.join(", "),
+  ].filter(Boolean);
+  return (
+    <>
+      <h4>Initial run analysis</h4>
+      {!!facts.length && <p>{facts.join(" · ")}</p>}
+      {modules.length ? (
+        <table className="version-summary">
+          <thead>
+            <tr>
+              <th scope="col">Module</th>
+              <th scope="col">Java</th>
+              <th scope="col">Spring Boot</th>
+            </tr>
+          </thead>
+          <tbody>
+            {modules.map(([path, versions]) => (
+              <tr key={path}>
+                <th scope="row">{path === "." ? "Root project" : path}</th>
+                <td>{versions.java ?? "—"}</td>
+                <td>{versions.spring_boot ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        !facts.length && (
+          <p>No project details were recorded in the initial analysis.</p>
+        )
+      )}
+    </>
+  );
+}
+
 export default function ProjectSummaryPanel({
+  available,
+  initialAnalysis,
   onClose,
 }: {
+  available: boolean;
+  initialAnalysis?: AnalysisSummary | null;
   onClose: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
@@ -46,6 +92,9 @@ export default function ProjectSummaryPanel({
   const [loadError, setLoadError] = useState(false);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    if (!available) return;
     const controller = new AbortController();
     void getProjectSummary(controller.signal)
       .then((value) => {
@@ -55,7 +104,7 @@ export default function ProjectSummaryPanel({
         if (!controller.signal.aborted) setLoadError(true);
       });
     return () => controller.abort();
-  }, []);
+  }, [available]);
   return (
     <section
       id="project-summary"
@@ -71,12 +120,18 @@ export default function ProjectSummaryPanel({
         </button>
       </div>
       <div className="project-summary-content">
-        {loadError && (
+        {initialAnalysis && (
+          <InitialProjectDetails analysis={initialAnalysis} />
+        )}
+        {available && loadError && (
           <p role="alert">The saved Analyze summary could not be read.</p>
         )}
-        {!report && !loadError && <p role="status">Loading project summary…</p>}
-        {report && (
+        {available && !report && !loadError && (
+          <p role="status">Loading project summary…</p>
+        )}
+        {available && report && (
           <>
+            <h4>Saved Analyze report</h4>
             <small>
               Saved by Analyze ·{" "}
               <time dateTime={report.saved_at}>

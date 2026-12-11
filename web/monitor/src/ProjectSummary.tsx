@@ -20,7 +20,8 @@ export function ProjectSummary({
     initialAnalysis?.java_version && `Java ${initialAnalysis.java_version}`,
     initialAnalysis?.frameworks.join(", "),
   ].filter(Boolean);
-  if (!available && !facts.length && !open) return null;
+  const canOpen = available || !!initialAnalysis;
+  if (!canOpen) return null;
   return (
     <section aria-label="Project overview">
       <div className="project-overview-line">
@@ -29,23 +30,23 @@ export function ProjectSummary({
         ) : (
           projectName && <span>{projectName}</span>
         )}
-        {available && (
-          <a
-            href="#project-summary"
-            aria-expanded={open}
-            ref={trigger}
-            onClick={(event) => {
-              event.preventDefault();
-              setOpen((previous) => !previous);
-            }}
-          >
-            View project summary
-          </a>
-        )}
+        <a
+          href="#project-summary"
+          aria-expanded={open}
+          ref={trigger}
+          onClick={(event) => {
+            event.preventDefault();
+            setOpen((previous) => !previous);
+          }}
+        >
+          View project summary
+        </a>
       </div>
       {open && (
         <Suspense fallback={<p role="status">Loading project summary…</p>}>
           <ProjectSummaryPanel
+            available={available}
+            initialAnalysis={initialAnalysis}
             onClose={() => {
               setOpen(false);
               trigger.current?.focus();
