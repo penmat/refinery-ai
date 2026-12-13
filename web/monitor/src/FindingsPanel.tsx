@@ -6,45 +6,80 @@ import { label } from "./state";
 
 export type FindingsView = "summary" | "details";
 
-export function FindingsPanel({
-  runId,
-  generation,
-  onClose,
-  onOpenRun,
-  view = "details",
-}: {
+export function useFindingsReport(runId?: string, generation?: number) {
+  const key =
+    runId != null && generation != null ? `${runId}:${generation}` : null;
+  const [result, setResult] = useState<{
+    key: string;
+    report?: FindingsReport;
+    error?: string;
+  } | null>(null);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    if (key == null || runId == null || generation == null) return;
+    const controller = new AbortController();
+    void getFindings(runId, generation, controller.signal)
+      .then((report) => {
+        if (!controller.signal.aborted) setResult({ key, report });
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) {
+          setResult({
+            key,
+            error:
+              failure instanceof Error
+                ? failure.message
+                : "The findings report could not be read.",
+          });
+        }
+      });
+    return () => controller.abort();
+  }, [key, runId, generation, retry]);
+
+  return {
+    report: result?.key === key ? result?.report : undefined,
+    error: result?.key === key ? result?.error : undefined,
+    retry: () => {
+      setResult(null);
+      setRetry((value) => value + 1);
+    },
+  };
+}
+
+type FindingsPanelProps = {
   runId: string;
   generation: number;
   onClose: () => void;
   onOpenRun?: (runId: string) => void;
   view?: FindingsView;
+};
+
+export function FindingsPanel(props: FindingsPanelProps) {
+  const resource = useFindingsReport(props.runId, props.generation);
+  return <FindingsReportPanel {...props} resource={resource} />;
+}
+
+export function FindingsReportPanel({
+  runId,
+  generation,
+  onClose,
+  onOpenRun,
+  view = "details",
+  resource: { report, error, retry },
+  focusHeading = true,
+  onChangeView,
+}: FindingsPanelProps & {
+  resource: ReturnType<typeof useFindingsReport>;
+  focusHeading?: boolean;
+  onChangeView?: (view: FindingsView, trigger: HTMLAnchorElement) => void;
 }) {
-  const [report, setReport] = useState<FindingsReport | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
+    if (!focusHeading) return;
     heading.current?.focus({ preventScroll: true });
     heading.current?.scrollIntoView?.({ block: "nearest" });
-  }, [runId, generation, retry, view]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setReport(null);
-    setError(null);
-    void getFindings(runId, generation, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setReport(data);
-      })
-      .catch((failure: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            failure instanceof Error
-              ? failure.message
-              : "The findings report could not be read.",
-          );
-      });
-    return () => controller.abort();
-  }, [runId, generation, retry]);
+  }, [runId, generation, view, focusHeading]);
   const findings =
     report?.findings.filter((finding) => finding.status !== "fixed") ?? [];
   const objectives =
@@ -68,15 +103,29 @@ export function FindingsPanel({
         </button>
       </div>
       <div className="findings-content">
+        {onChangeView && (
+          <nav className="findings-views" aria-label="Findings view">
+            {(["summary", "details"] as const).map((option) => (
+              <a
+                key={option}
+                href="#run-findings"
+                aria-current={view === option ? "true" : undefined}
+                onClick={(event) => {
+                  event.preventDefault();
+                  onChangeView(option, event.currentTarget);
+                }}
+              >
+                {option === "summary" ? "View summary" : "View detailed list"}
+              </a>
+            ))}
+          </nav>
+        )}
         <p className="finding-meta">Execution attempt {generation + 1}</p>
         {!report && !error && <p role="status">Loading findings…</p>}
         {error && (
           <>
             <p role="alert">{error}</p>
-            <button
-              className="findings-retry"
-              onClick={() => setRetry((value) => value + 1)}
-            >
+            <button className="findings-retry" onClick={retry}>
               Try again
             </button>
           </>

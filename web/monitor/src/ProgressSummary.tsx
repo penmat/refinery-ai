@@ -2,7 +2,7 @@ import { InitialTestCoverage } from "./InitialTestCoverage";
 import { Scorecard } from "./Scorecard";
 import type { AnalysisSummary, CoverageResult, MonitorEvent } from "./state";
 
-function version(
+export function version(
   analysis: AnalysisSummary | null | undefined,
   component: "java" | "spring_boot",
 ) {

@@ -21,8 +21,10 @@ const categoryName = (name: string) =>
 export function Scorecard({
   assessments,
   readings,
+  compact = false,
 }: {
   assessments: AssessmentScore[];
+  compact?: boolean;
   readings?: [AssessmentScore | null, AssessmentScore | null];
 }) {
   const [open, setOpen] = useState(false);
@@ -38,7 +40,9 @@ export function Scorecard({
       : undefined;
   if (!starting && !latest)
     return (
-      <section className="scorecard scorecard-empty">
+      <section
+        className={`scorecard scorecard-empty${compact ? " summary-score" : ""}`}
+      >
         <h3>Modernization score</h3>
         <p>
           {readings
@@ -82,36 +86,100 @@ export function Scorecard({
               ? "No change"
               : `${signed(change)} points`;
   const measured = (latest ?? starting)!;
+  const currentScore = latest ? latest.overall : starting?.overall;
+  const baseline = change != null ? starting?.overall : null;
+  const percent = (value: number) => Math.min(100, Math.max(0, value));
   return (
-    <section className="scorecard">
-      <button
-        type="button"
-        className="scorecard-toggle"
-        aria-expanded={open}
-        aria-controls={detailsId}
-        onClick={() => setOpen(!open)}
-      >
-        <span className="scorecard-title">
-          <strong>Modernization score</strong>
-          <small>
-            Measured {new Date(measured.created_at).toLocaleString()}
-          </small>
-        </span>
-        <span className="scorecard-reading">
-          <small>Starting</small>
-          <strong>{score(starting?.overall)}</strong>
-        </span>
-        <span className="scorecard-reading">
-          <small>{readings ? "Current" : "Latest"}</small>
-          <strong>{latest ? score(latest.overall) : "—"}</strong>
-        </span>
-        <span
-          className={`scorecard-change ${change != null && change > 0 ? "gain" : change != null && change < 0 ? "loss" : ""}`}
+    <section className={compact ? "scorecard summary-score" : "scorecard"}>
+      {compact ? (
+        <>
+          <h3>Modernization score</h3>
+          <div className="summary-score-reading">
+            {starting?.overall != null && latest?.overall != null && (
+              <span>{starting.overall.toFixed(1)} →</span>
+            )}
+            <strong>
+              {currentScore == null ? "Not assessed" : currentScore.toFixed(1)}
+            </strong>
+            {currentScore != null && <span>/ 100</span>}
+            {change != null && change !== 0 && (
+              <span
+                className={`scorecard-change ${change > 0 ? "gain" : "loss"}`}
+              >
+                {signed(change)}
+              </span>
+            )}
+          </div>
+          {currentScore != null && (
+            <div
+              className="summary-score-track"
+              role="meter"
+              aria-label="Modernization score"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent(currentScore)}
+            >
+              <span style={{ width: `${percent(currentScore)}%` }} />
+              {baseline != null && (
+                <span
+                  style={{
+                    width: `${percent(Math.min(baseline, currentScore))}%`,
+                  }}
+                />
+              )}
+            </div>
+          )}
+          <p>
+            {change == null
+              ? note
+              : `Assessed categories include ${Object.entries(
+                  measured.categories,
+                )
+                  .filter(([, value]) => value != null)
+                  .map(([name]) => name)
+                  .join(", ")}.`}
+          </p>
+          <button
+            type="button"
+            className="summary-text-button"
+            aria-expanded={open}
+            aria-controls={detailsId}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? "Hide score breakdown" : "See score breakdown"}{" "}
+            <ChevronDown size={14} />
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="scorecard-toggle"
+          aria-expanded={open}
+          aria-controls={detailsId}
+          onClick={() => setOpen(!open)}
         >
-          {note}
-        </span>
-        <ChevronDown size={16} aria-hidden="true" />
-      </button>
+          <span className="scorecard-title">
+            <strong>Modernization score</strong>
+            <small>
+              Measured {new Date(measured.created_at).toLocaleString()}
+            </small>
+          </span>
+          <span className="scorecard-reading">
+            <small>Starting</small>
+            <strong>{score(starting?.overall)}</strong>
+          </span>
+          <span className="scorecard-reading">
+            <small>{readings ? "Current" : "Latest"}</small>
+            <strong>{latest ? score(latest.overall) : "—"}</strong>
+          </span>
+          <span
+            className={`scorecard-change ${change != null && change > 0 ? "gain" : change != null && change < 0 ? "loss" : ""}`}
+          >
+            {note}
+          </span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </button>
+      )}
       <div id={detailsId} className="scorecard-details" hidden={!open}>
         <table>
           <caption>Assessment breakdown</caption>

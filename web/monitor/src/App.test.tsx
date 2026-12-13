@@ -248,24 +248,24 @@ it.each(["profile", "modernization"] as const)(
       ),
     );
     render(<App />);
-    const progress = await screen.findByRole("region", {
-      name: "Modernization progress",
-    });
-    const coverage = within(progress).getByLabelText("Initial test coverage");
-    expect(within(coverage).getByText("Line coverage: 62%")).toBeTruthy();
-    expect(within(coverage).getByText("Branch coverage: 38%")).toBeTruthy();
-    const versions = within(progress).getByRole("row", { name: "JDK 11 11" });
-    const score = within(progress).getByRole("heading", {
-      name: "Modernization score",
-    });
-    expect(
-      versions.compareDocumentPosition(coverage) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      coverage.compareDocumentPosition(score) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    if (kind === "profile") {
+      const progress = await screen.findByRole("region", {
+        name: "Modernization progress",
+      });
+      expect(
+        within(progress).getByRole("row", { name: "JDK 11 11" }),
+      ).toBeTruthy();
+      expect(within(progress).getByText("Line coverage: 62%")).toBeTruthy();
+      expect(within(progress).getByText("Branch coverage: 38%")).toBeTruthy();
+    } else {
+      expect(
+        await screen.findByRole("row", {
+          name: "JDK 11 Unavailable Awaiting reading",
+        }),
+      ).toBeTruthy();
+      expect(screen.getByText("62%")).toBeTruthy();
+      expect(screen.getByText("38%")).toBeTruthy();
+    }
     fireEvent.click(screen.getByRole("button", { name: /analyze.*completed/ }));
     const details = screen.getByText("Project Java").closest("dl")!;
     expect(within(details).getByText("11")).toBeTruthy();
@@ -274,12 +274,11 @@ it.each(["profile", "modernization"] as const)(
         "Initial test coverage",
       ),
     ).toBeNull();
-    expect(screen.getAllByLabelText("Initial test coverage")).toHaveLength(1);
+    expect(screen.queryAllByLabelText("Initial test coverage")).toHaveLength(
+      kind === "profile" ? 1 : 0,
+    );
     expect(within(details).getByText("2.7.18")).toBeTruthy();
-    expect(screen.getByRole("row", { name: "JDK 11 11" })).toBeTruthy();
     expect(screen.getByText("Spring MVC")).toBeTruthy();
-    expect(screen.getByText("Line coverage: 62%")).toBeTruthy();
-    expect(screen.getByText("Branch coverage: 38%")).toBeTruthy();
     fireEvent.click(
       screen.getAllByRole("button", { name: /migrate.*completed/ })[0],
     );
@@ -352,14 +351,14 @@ it.each([
   [
     "Destination blocked: unsupported framework version",
     "Review required",
-    "review",
+    "warning",
   ],
   [
     "Executable objectives verified; remaining findings require review",
-    "Completed with findings",
-    "review",
+    "Upgrade succeeded",
+    "success",
   ],
-  ["Analyzer crashed", "Execution failed", "failed"],
+  ["Analyzer crashed", "Execution failed", "failure"],
 ])("shows the distinct run outcome for %s", async (reason, expected, style) => {
   const run: Run = {
     run_id: "a".repeat(32),
@@ -406,7 +405,7 @@ it.each([
         phase: "run",
         sequence: 3,
         event_id: "end",
-        lifecycle: style === "failed" ? "failed" : "completed",
+        lifecycle: style === "failure" ? "failed" : "completed",
         outcome: "needs_review",
         failure_reason: reason,
       },
@@ -426,6 +425,7 @@ it.each([
               findings: [
                 {
                   status: "unsupported",
+                  severity: "high",
                   analyzer: "sonarqube",
                   rule: "java:S3011",
                   message: "Review this use of reflection",
@@ -440,31 +440,23 @@ it.each([
           : snapshot,
   }));
   render(<App />);
-  const outcome = await screen.findByText(expected, {
-    selector: ".outcome-pill",
-  });
-  expect(outcome.className).toContain(style);
-  expect(screen.getByRole("alert").textContent).toContain(reason);
-  if (style === "review") {
-    const summary = screen.getByRole("link", { name: "View summary" });
-    fireEvent.click(summary);
-    expect(
-      await screen.findByRole("heading", { name: "Findings summary" }),
-    ).toBeTruthy();
+  const outcome = await screen.findByRole("heading", { name: expected });
+  expect(outcome.closest(".verdict-row")?.className).toContain(style);
+  if (style !== "success")
+    expect(screen.getByRole("alert").textContent).toContain(reason);
+  if (style !== "failure") {
+    const verdict = screen.getByRole("region", { name: "Run outcome" });
+    expect(await within(verdict).findByText("1 high")).toBeTruthy();
     expect(
       await screen.findByText("Correctness and application behavior"),
     ).toBeTruthy();
     expect(screen.queryByText("src/App.java:42")).toBeNull();
-
-    const link = screen.getByRole("link", { name: "View detailed list" });
-    expect(link.getAttribute("href")).toBe("#run-findings");
+    const link = within(verdict).getByRole("link", { name: "Review findings" });
     fireEvent.click(link);
     expect(
       await screen.findByText("Review this use of reflection"),
     ).toBeTruthy();
     expect(screen.getByText("src/App.java:42")).toBeTruthy();
-    link.focus();
-    fireEvent.click(link);
     expect(document.activeElement).toBe(
       screen.getByRole("heading", { name: "Findings requiring review" }),
     );
@@ -601,6 +593,39 @@ function reviewFixture() {
   return { run, event, snapshot };
 }
 
+it("surfaces deferred objectives when no scanner findings were recorded", async () => {
+  const { run, event, snapshot } = reviewFixture();
+  snapshot.events[0] = { ...event, phase: "run" };
+  vi.stubGlobal("EventSource", Stream);
+  vi.stubGlobal("fetch", async (path: string) => ({
+    ok: true,
+    json: async () =>
+      path === "/api/runs"
+        ? { runs: [run], diagnostics: [] }
+        : path.includes("/findings?")
+          ? {
+              run_id: run.run_id,
+              generation: 0,
+              message: "Upgrade verified",
+              findings: [],
+              limitations: [],
+              objectives: [
+                {
+                  id: "docs",
+                  status: "deferred",
+                  title: "Review generated documentation",
+                },
+              ],
+            }
+          : snapshot,
+  }));
+  render(<App />);
+  expect(
+    await screen.findByText("Review generated documentation"),
+  ).toBeTruthy();
+  expect(screen.queryByText("No remaining findings were recorded.")).toBeNull();
+});
+
 it("closes an open findings report when the same run resumes live", async () => {
   const { run, event } = reviewFixture();
   let stream: { onmessage: ((message: { data: string }) => void) | null };
@@ -684,13 +709,26 @@ it("identifies the repository before the selected run's mode and Java target", a
     status: "unknown",
     first_seen: null,
     last_seen: null,
-    event_count: 0,
+    event_count: 1,
     diagnostics: [],
   };
   const snapshot: Snapshot = {
     run,
-    events: [],
-    cursor: 0,
+    events: [
+      {
+        schema_version: 1,
+        run_id: run.run_id,
+        sequence: 1,
+        event_id: "baseline",
+        execution_id: "baseline",
+        phase: "analyze",
+        lifecycle: "completed",
+        generation: 0,
+        timestamp: "2026-12-11T14:00:00Z",
+        analysis: { java_version: "8", frameworks: [] },
+      },
+    ],
+    cursor: 1,
     diagnostics: [],
     topology: {
       kind: "modernization",
@@ -717,10 +755,53 @@ it("identifies the repository before the selected run's mode and Java target", a
   );
   render(<App />);
   expect(
-    await screen.findByRole("heading", {
-      name: "spring-petclinic-rest · full · Java 21",
-    }),
+    await screen.findByRole("heading", { name: "spring-petclinic-rest" }),
   ).toBeTruthy();
+  expect(
+    screen.getByText("Full modernization · Java 8 · target Java 21"),
+  ).toBeTruthy();
+});
+
+it("opens run history from the modernization toolbar", async () => {
+  reviewFixture();
+  vi.stubGlobal("EventSource", Stream);
+  render(<App />);
+  const workspace = await screen.findByRole("button", {
+    name: "Local workspace",
+  });
+  expect(workspace.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(workspace);
+  expect(screen.getByRole("searchbox", { name: "Filter runs" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Review history/ })).toBeTruthy();
+  fireEvent.keyDown(workspace, { key: "Escape" });
+  expect(workspace.getAttribute("aria-expanded")).toBe("false");
+});
+
+it("shows recorded test coverage from the Tests tab", async () => {
+  const { snapshot } = reviewFixture();
+  Object.assign(snapshot.events[0], {
+    initial_test_coverage: {
+      status: "available",
+      line_percent: 88.4,
+      branch_percent: 71.1,
+      reason: "",
+    },
+  });
+  vi.stubGlobal("EventSource", Stream);
+  render(<App />);
+  const timeline = await screen.findByRole("tab", { name: "Step timeline" });
+  expect(timeline.getAttribute("aria-selected")).toBe("true");
+  for (const tab of screen.getAllByRole("tab")) {
+    const panelId = tab.getAttribute("aria-controls");
+    expect(panelId && document.getElementById(panelId)).toBeTruthy();
+  }
+  fireEvent.keyDown(timeline, { key: "ArrowRight" });
+  const tests = screen.getByRole("tab", { name: "Tests" });
+  expect(document.activeElement).toBe(tests);
+  expect(tests.getAttribute("aria-selected")).toBe("true");
+  const panel = screen.getByRole("tabpanel", { name: "Tests" });
+  expect(within(panel).getByText("Line coverage: 88.4%")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Workflow graph" })).toBeNull();
 });
 
 it.each([true, false])(
