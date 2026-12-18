@@ -35,6 +35,9 @@ separate `refinery analyze` report was saved for this repository, the panel also
   fallback. If a resumed run records Verify with an older graph, the monitor serves the current
   definition and keeps the original recording.
 
+With [repair review](repair-backends.md#optional-repair-review) enabled, select
+**Review** in the migration graph to see the recorded findings for each visit.
+
 ## Status, timing, and cost
 
 - Open operations show **unconfirmed** liveness until a completion is recorded.

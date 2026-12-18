@@ -115,3 +115,25 @@ def test_restore_recovers_sources_in_agent_restricted_directory(tmp_path: Path) 
     finally:
         folder.chmod(0o755)
         snapshot.close()
+
+
+def test_review_diff_shows_small_edits_to_large_sources_and_empty_files(tmp_path: Path) -> None:
+    root = repository(tmp_path)
+    text = "unchanged line\n" * 2000
+    (root / "large.java").write_text(text + "old behavior\n")
+    (root / "line-ending").write_text("no newline")
+    (root / ".gitignore").write_text("private.env\n")
+    snapshot = RepairSnapshot.capture(root, for_review=True)
+    try:
+        (root / "large.java").write_text(text + "new behavior\n")
+        (root / "line-ending").write_text("no newline\n")
+        (root / "empty").touch()
+        (root / "private.env").write_text("DO-NOT-INCLUDE-IN-REVIEW")
+        diff = snapshot.source_diff(1000)
+        assert "-old behavior" in diff
+        assert "+new behavior" in diff
+        assert "No newline at end of file" in diff
+        assert "Added empty" in diff
+        assert "DO-NOT-INCLUDE-IN-REVIEW" not in diff
+    finally:
+        snapshot.close()

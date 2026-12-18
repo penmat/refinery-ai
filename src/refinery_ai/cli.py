@@ -53,6 +53,7 @@ from refinery_ai.monitor.models import AnalysisSummary, AssessmentScore
 from refinery_ai.planning_artifacts import MigrationPlanStore
 from refinery_ai.profile_run import ProfileAnalysis, ProfileRunner, VerifiedCheckpoint
 from refinery_ai.profiles import load_profile
+from refinery_ai.repair_review import ReviewAfter, ReviewAgent
 from refinery_ai.summary import ProjectSummaryService, SummaryError
 from refinery_ai.summary.reporting import summary_markdown
 from refinery_ai.telemetry import configure_langsmith, configure_telemetry
@@ -75,9 +76,18 @@ def _configure_repair(
     codex_executable: str | None,
     claude_executable: str | None,
     *,
+    review_after: ReviewAfter | None = None,
+    review_agent: ReviewAgent | None = None,
+    review_repair_attempts: int | None = None,
     validate: bool = True,
 ) -> None:
     try:
+        if review_after is not None:
+            settings.review_after = review_after
+        if review_agent is not None:
+            settings.review_agent = review_agent
+        if review_repair_attempts is not None:
+            settings.review_repair_attempts = review_repair_attempts
         if backend is not None:
             settings.repair_backend = backend
         if permissions is not None:
@@ -105,6 +115,10 @@ def _inherit_repair_policy(settings: Settings, policy: MigrationPolicy) -> None:
     values = {
         "repair_mode": RepairMode(policy.repair_mode),
         "repair_backend": RepairBackend(policy.repair_backend),
+        "review_after": policy.review_after,
+        "review_agent": policy.review_agent,
+        "review_timeout_seconds": policy.review_timeout_seconds,
+        "review_repair_attempts": policy.review_repair_attempts,
         "repair_model": policy.repair_model,
         "coding_agent_model": policy.coding_agent_model,
         "coding_agent_provider": policy.coding_agent_provider,
@@ -213,6 +227,24 @@ def run_corpus(
         int,
         typer.Option("--jobs", "-j", min=1, help="Number of projects to run concurrently"),
     ] = 1,
+    review_after: Annotated[
+        ReviewAfter | None,
+        typer.Option(
+            "--review-after", help="Review accepted AI repairs, deterministic repairs, or both"
+        ),
+    ] = None,
+    review_repair_attempts: Annotated[
+        int | None,
+        typer.Option(
+            "--review-repair-attempts",
+            min=0,
+            help="Maximum automatic review repairs per migration run. Zero disables repairs.",
+        ),
+    ] = None,
+    review_agent: Annotated[
+        ReviewAgent | None,
+        typer.Option("--review-agent", help="Deprecated compatibility option"),
+    ] = None,
     repair_backend: Annotated[
         RepairBackend | None,
         typer.Option(
@@ -270,6 +302,9 @@ def run_corpus(
         opencode_executable,
         codex_executable,
         claude_executable,
+        review_after=review_after,
+        review_agent=review_agent,
+        review_repair_attempts=review_repair_attempts,
     )
     corpus = load_corpus(corpus_file)
     selected_profiles = (
@@ -347,6 +382,9 @@ def run_corpus(
         target_java=target_java,
         ai_patching=ai_patching,
         repair_backend=settings.repair_backend,
+        review_after=settings.review_after,
+        review_agent=settings.review_agent,
+        review_repair_attempts=settings.review_repair_attempts,
         coding_agent_model=settings.coding_agent_model,
         coding_agent_provider=settings.coding_agent_provider,
         pi_executable=settings.pi_executable,
@@ -850,6 +888,24 @@ def migrate(
             help="Semantic repair policy: disabled, local, or configured-provider",
         ),
     ] = None,
+    review_after: Annotated[
+        ReviewAfter | None,
+        typer.Option(
+            "--review-after", help="Review accepted AI repairs, deterministic repairs, or both"
+        ),
+    ] = None,
+    review_repair_attempts: Annotated[
+        int | None,
+        typer.Option(
+            "--review-repair-attempts",
+            min=0,
+            help="Maximum automatic review repairs per migration run. Zero disables repairs.",
+        ),
+    ] = None,
+    review_agent: Annotated[
+        ReviewAgent | None,
+        typer.Option("--review-agent", help="Deprecated compatibility option"),
+    ] = None,
     repair_backend: Annotated[
         RepairBackend | None,
         typer.Option(
@@ -909,6 +965,9 @@ def migrate(
         opencode_executable,
         codex_executable,
         claude_executable,
+        review_after=review_after,
+        review_agent=review_agent,
+        review_repair_attempts=review_repair_attempts,
         validate=resume_run is None,
     )
     root = repository.expanduser().resolve()
@@ -1015,6 +1074,24 @@ def run(
             help="Re-download OpenRewrite recipe YAML before the first planning cycle",
         ),
     ] = False,
+    review_after: Annotated[
+        ReviewAfter | None,
+        typer.Option(
+            "--review-after", help="Review accepted AI repairs, deterministic repairs, or both"
+        ),
+    ] = None,
+    review_repair_attempts: Annotated[
+        int | None,
+        typer.Option(
+            "--review-repair-attempts",
+            min=0,
+            help="Maximum automatic review repairs per migration run. Zero disables repairs.",
+        ),
+    ] = None,
+    review_agent: Annotated[
+        ReviewAgent | None,
+        typer.Option("--review-agent", help="Deprecated compatibility option"),
+    ] = None,
     repair_backend: Annotated[
         RepairBackend | None,
         typer.Option(
@@ -1076,7 +1153,18 @@ def run(
         opencode_executable,
         codex_executable,
         claude_executable,
+        review_after=review_after,
+        review_agent=review_agent,
+        review_repair_attempts=review_repair_attempts,
     )
+
+    if (
+        settings.review_after is not ReviewAfter.OFF
+        and profile_name is None
+        and target_java is None
+        and modernization_plan is None
+    ):
+        raise typer.BadParameter("--review-after requires a profile or modernization run")
 
     if verification_manifest is not None:
         settings.migration_verification_manifest = verification_manifest.expanduser().resolve()

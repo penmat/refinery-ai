@@ -141,6 +141,50 @@ a green checkpoint can be published. Choosing an external agent never silently f
 internal repair.
 <!-- TODO: define "improves" (e.g. fewer compile errors, build gets further, fewer failing tests). -->
 
+## Optional repair review
+
+Enable review for a migration, profile run, modernization run, or corpus run.
+
+```bash
+uv run refinery migrate /path/to/java-project --apply \
+  --repair-backend codex --review-after both
+```
+
+Use `--review-after ai` for accepted AI repairs, `deterministic` for accepted
+deterministic repairs, or `both` for either kind. Review runs once per matching
+step after verification passes and before the checkpoint. A step that needed
+both kinds of repair uses one review of the combined diff.
+
+Review is off by default. It uses the backend selected by `--repair-backend`,
+including its configured model or provider override. Codex runs in a fresh
+read-only session and can inspect the checkout. The internal model, Pi, Claude
+and OpenCode review the supplied diff without editing tools. Internal review
+requires an enabled internal repair mode. The legacy `--review-agent` and
+`REFINERY_REVIEW_AGENT` settings are accepted for compatibility. Backend
+selection is controlled by `--repair-backend`. Runs configured under the
+previous split settings with a disabled internal backend and Codex review
+require a fresh run with an enabled review backend.
+
+In the migration workflow, select **Review** to see the reviewer, repair kinds,
+and findings with file and line numbers. A timeout or invalid response is shown
+as unavailable. Review is informational by default and the verified migration continues.
+
+### Automatically repair review findings
+
+Set `--review-repair-attempts 2` to allow up to two follow-up edits across the
+migration run, including resumed invocations. Enabling follow-up edits requires
+review. Refinery sends findings to the selected repair backend. The internal
+backend uses the configured repair model and limits follow-up edits to eligible
+files named in the findings. It requires an enabled `--repair-mode`. External
+backends use the corresponding coding agent. Review and editing run in
+separate sessions using that backend.
+
+Refinery verifies each edit before reviewing the updated patch. It stops the
+loop when no findings remain, a finding repeats, the budget is exhausted, or an
+agent or verification fails. Repeated findings are identified by file and
+normalized message, ignoring line shifts. Refinery keeps the latest verified
+version and records the reviews and repair attempts in the monitor.
+
 ## Local models
 
 For internal repair, `--repair-mode local` requires `REFINERY_OLLAMA_BASE_URL` to resolve to

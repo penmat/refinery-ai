@@ -22,6 +22,7 @@ from refinery_ai.modernization.models import Contract, ModernizationIntentPlan, 
 from refinery_ai.modernization.policy import mode_policy
 from refinery_ai.modernization.progress import ModernizationProgress, ObjectiveProgress
 from refinery_ai.modernization.store import IntentPlanStore, intent_digest
+from refinery_ai.repair_review import ReviewAfter
 
 
 class ModernizationRunResult(Contract):
@@ -257,10 +258,19 @@ class ModernizationRunner:
         # Pin execution settings without storing credentials or environment secrets.
         from refinery_ai.agents.repair_backend import migration_policy
 
+        policy = migration_policy(self.settings)
+        # Preserve the execution digest for runs created before review existed.
+        excluded = (
+            {"review_after", "review_agent", "review_timeout_seconds"}
+            if policy.review_after is ReviewAfter.OFF
+            else set()
+        )
+        if not policy.review_repair_attempts:
+            excluded.add("review_repair_attempts")
         settings_digest = hashlib.sha256(
             json.dumps(
                 {
-                    "policy": migration_policy(self.settings).model_dump(mode="json"),
+                    "policy": policy.model_dump(mode="json", exclude=excluded),
                     "state_directory": str(self.settings.state_directory),
                 },
                 sort_keys=True,

@@ -18,6 +18,9 @@ take precedence over environment settings.
 | --- | --- | --- |
 | `REFINERY_REPAIR_MODE` | `disabled` | `disabled`, `local`, or `configured-provider` |
 | `REFINERY_REPAIR_BACKEND` | `internal` | `internal`, `pi`, `opencode`, `codex`, or `claude` |
+| `REFINERY_REVIEW_AFTER` | `off` | `off`, `ai`, `deterministic`, or `both` |
+| `REFINERY_REVIEW_TIMEOUT_SECONDS` | `120` | Time limit for each review agent invocation |
+| `REFINERY_REVIEW_REPAIR_ATTEMPTS` | `0` | Maximum automatic review repairs per migration run. Zero keeps review advisory |
 | `REFINERY_MAX_REPAIR_ATTEMPTS` | `3` | Repair-loop attempt limit |
 | `REFINERY_CODING_AGENT_MODEL` | agent's default | Model override for an external agent |
 | `REFINERY_CODING_AGENT_PROVIDER` | agent's default | Provider override (pi and OpenCode only) |

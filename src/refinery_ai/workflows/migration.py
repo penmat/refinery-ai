@@ -14,7 +14,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
-from refinery_ai.migrations import baseline, repair_execution, step_execution
+from refinery_ai.migrations import baseline, repair_execution, review_execution, step_execution
 from refinery_ai.migrations.events import MigrationReporter
 from refinery_ai.migrations.execution_context import MigrationExecutionContext
 from refinery_ai.migrations.execution_state import (
@@ -81,6 +81,8 @@ def build_migration_graph(
         "select_repair": repair_execution.select_repair,
         "repair": repair_execution.repair,
         "evaluate_repair": repair_execution.evaluate_repair,
+        "review": review_execution.review,
+        "repair_review_findings": review_execution.repair_review_findings,
         "checkpoint_step": step_execution.checkpoint_step,
         "record_step_failure": step_execution.record_step_failure,
         "publish_result": step_execution.publish_result,
@@ -104,6 +106,8 @@ def build_migration_graph(
                 if value.stage_index < len(ctx.stages) and value.attempt
                 else None
             )
+            if name == "repair_review_findings" and ctx.review_repairer is not None:
+                stage = ctx.review_repairer.label
             reporter = ctx.reporter
             if reporter is not None:
                 reporter.emit(name, "started", before, execution_id, stage=stage)
@@ -140,6 +144,7 @@ def build_migration_graph(
                         outcome=value.outcome
                         or (result.status.value if isinstance(result, MigrationRun) else None),
                         failure_reason=value.failure_reason or value.failure_message or None,
+                        repair_review=value.repair_review if name == "review" else None,
                         checkpoint=value.current_revision,
                         stage=stage,
                     )
@@ -270,14 +275,35 @@ def build_migration_graph(
         lambda s: "verify_candidate" if s["data"].pending else "select_repair",
         ["verify_candidate", "select_repair"],
     )
+
+    def after_repair(s: MigrationGraphState) -> str:
+        value = s["data"]
+        if value.build is None or not value.build.green:
+            return "select_repair"
+        ctx = nested.context if nested is not None else context
+        assert ctx is not None
+        if ctx.policy().review_after.matches(value.accepted_repairs):
+            return "review"
+        return "checkpoint_step"
+
     graph.add_conditional_edges(
-        "evaluate_repair",
-        lambda s: (
-            "checkpoint_step"
-            if s["data"].build is not None and s["data"].build.green
-            else "select_repair"
-        ),
-        ["checkpoint_step", "select_repair"],
+        "evaluate_repair", after_repair, ["checkpoint_step", "select_repair", "review"]
+    )
+
+    def after_review(s: MigrationGraphState) -> str:
+        ctx = nested.context if nested is not None else context
+        assert ctx is not None
+        if ctx.review_repairer is not None and s["data"].outcome == "findings_reported":
+            return "repair_review_findings"
+        return "checkpoint_step"
+
+    graph.add_conditional_edges(
+        "review", after_review, ["repair_review_findings", "checkpoint_step"]
+    )
+    graph.add_conditional_edges(
+        "repair_review_findings",
+        lambda s: "review" if s["data"].outcome == "review_repair_verified" else "checkpoint_step",
+        ["review", "checkpoint_step"],
     )
     graph.add_conditional_edges(
         "checkpoint_step",
@@ -403,6 +429,15 @@ def migration_invocation(
             parent=parent,
         )
         if recovery is not None:
+            # A lost journal cannot establish how many attempts the run has already spent.
+            initial["data"].review_repairs_used = (
+                sum(
+                    event.phase == "repair_review_findings" and event.lifecycle == "started"
+                    for event in ctx.reporter.history
+                )
+                if ctx.reporter.history
+                else ctx.policy().review_repair_attempts
+            )
             pending = {
                 event.execution_id: event
                 for event in ctx.reporter.history
@@ -417,6 +452,7 @@ def migration_invocation(
                         "index": event.step or initial["data"].index,
                         "generation": event.generation,
                         "attempt": event.repair_attempt or 0,
+                        "review_repairs_used": (event.repair_attempt or 1) - 1,
                     }
                 )
                 ctx.reporter.emit(
@@ -425,6 +461,7 @@ def migration_invocation(
                     old,
                     event.execution_id,
                     outcome="recovery_restarted",
+                    stage=event.repair_stage,
                 )
         error = None
         try:
@@ -433,7 +470,7 @@ def migration_invocation(
             error = failure
             raise
         finally:
-            for cleanup in (ctx.rollback_pending, ctx.reporter.close):
+            for cleanup in (ctx.rollback_pending, ctx.close_review_baseline, ctx.reporter.close):
                 try:
                     cleanup()
                 except BaseException as failure:
@@ -553,7 +590,11 @@ def run_migration_graph(runner: Any, request: MigrationRequest) -> MigrationRun:
                 "thread_id": f"{value.run_id}:{value.generation}",
                 "checkpoint_ns": "",
             },
-            "recursion_limit": 20 + len(value.plan.steps) * (10 + 5 * budgets),
+            "recursion_limit": (
+                20
+                + len(value.plan.steps) * (10 + 5 * budgets)
+                + 2 * ctx.policy().review_repair_attempts
+            ),
         }
         record_migration_topology(ctx, initial)
         result = graph.invoke(

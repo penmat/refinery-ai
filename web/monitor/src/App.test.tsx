@@ -11,7 +11,14 @@ import {
 } from "@testing-library/react";
 import App from "./App";
 import type { Snapshot, Run } from "./state";
-vi.mock("./WorkflowGraph", () => ({ WorkflowGraph: () => null }));
+vi.mock("./WorkflowGraph", () => ({
+  WorkflowGraph: ({ topology, onSelect }: {
+    topology: Snapshot["topology"];
+    onSelect: (id: string) => void;
+  }) => topology.nodes.some((node) => node.id === "review") ? (
+    <button onClick={() => onSelect("review")}>Open Review node</button>
+  ) : null,
+}));
 class Stream {
   onopen = null;
   onerror = null;
@@ -907,3 +914,51 @@ it.each([true, false])(
     expect(document.activeElement).toBe(link);
   },
 );
+
+it("shows review findings and distinguishes unavailable reviews when the node is clicked", async () => {
+  const run: Run = {
+    run_id: "a".repeat(32),
+    profile: null,
+    kind: "migration",
+    parent_run_id: null,
+    parent_execution_id: null,
+    status: "completed",
+    first_seen: null,
+    last_seen: null,
+    event_count: 3,
+    diagnostics: [],
+  };
+  const reports = [
+    { findings: [{ path: "src/Example.java", line: 12, message: "The fix changes return values." }] },
+    { findings: [], unavailable_reason: "The review agent timed out." },
+    { findings: [] },
+  ];
+  const snapshot = {
+    run,
+    cursor: 3,
+    diagnostics: [],
+    topology: {
+      kind: "migration", version: "1", historical: true,
+      nodes: [{ id: "review", label: "review" }], edges: [],
+    },
+    events: reports.map((report, i) => ({
+      schema_version: 1, run_id: run.run_id, sequence: i + 1,
+      event_id: `event-${i}`, execution_id: `visit-${i}`,
+      phase: "review", lifecycle: "completed", generation: 1,
+      timestamp: "2026-12-14T11:00:00Z",
+      repair_review: { agent: "pi", repairs: ["deterministic", "ai"], ...report },
+    })),
+  };
+  vi.stubGlobal("EventSource", Stream);
+  vi.stubGlobal("fetch", vi.fn(async (path: string) => ({
+    ok: true,
+    json: async () => path === "/api/runs" ? { runs: [run], diagnostics: [] } : snapshot,
+  })));
+  render(<App />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open Review node" }));
+  expect(screen.getByText("src/Example.java:12")).toBeTruthy();
+  expect(screen.getByText("The fix changes return values.")).toBeTruthy();
+  expect(screen.getAllByText(/Pi · Deterministic repair, AI repair/)).toHaveLength(3);
+  expect(screen.getByText("The review agent timed out.")).toBeTruthy();
+  expect(screen.getByText("No findings.")).toBeTruthy();
+});

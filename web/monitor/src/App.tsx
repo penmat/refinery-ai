@@ -59,6 +59,17 @@ import {
 } from "./state";
 import { WorkflowGraph } from "./WorkflowGraph";
 
+function reviewAgentName(agent: string): string {
+  const names: Record<string, string> = {
+    internal: "Internal",
+    codex: "Codex",
+    pi: "Pi",
+    claude: "Claude",
+    opencode: "OpenCode",
+  };
+  return names[agent] ?? agent;
+}
+
 export default function App() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [projectName, setProjectName] = useState<string | null>(null);
@@ -1061,6 +1072,32 @@ export default function App() {
                                       A start was recorded. Worker liveness is
                                       unknown.
                                     </p>
+                                  )}
+                                  {visit.repair_review && (
+                                    <div className="plan-migrations">
+                                      <h4>Review findings</h4>
+                                      <p className="subtle">
+                                        {reviewAgentName(visit.repair_review.agent)} · {visit.repair_review.repairs.map((kind) =>
+                                          kind === "ai" ? "AI repair" : "Deterministic repair",
+                                        ).join(", ")}
+                                      </p>
+                                      {visit.repair_review.unavailable_reason ? (
+                                        <p className="detail-note">
+                                          {visit.repair_review.unavailable_reason}
+                                        </p>
+                                      ) : visit.repair_review.findings.length ? (
+                                        <ol>
+                                          {visit.repair_review.findings.map((finding, index) => (
+                                            <li key={index}>
+                                              <code>{finding.path}:{finding.line}</code>
+                                              <span>{finding.message}</span>
+                                            </li>
+                                          ))}
+                                        </ol>
+                                      ) : (
+                                        <p className="detail-note">No findings.</p>
+                                      )}
+                                    </div>
                                   )}
                                   {visit.migrations != null && (
                                     <div className="plan-migrations">

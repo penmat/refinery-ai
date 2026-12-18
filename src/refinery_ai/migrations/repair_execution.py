@@ -7,6 +7,7 @@ from refinery_ai.migrations.execution_state import MigrationExecutionState
 from refinery_ai.migrations.repair import TransactionalMigrationRepairer
 from refinery_ai.migrations.step_execution import contract_for_step, label
 from refinery_ai.migrations.test_preservation import capture_test_contract, changed_test_contract
+from refinery_ai.repair_review import RepairKind, ReviewAfter
 from refinery_ai.telemetry import observe_llm
 
 
@@ -70,7 +71,10 @@ def repair(ctx: MigrationExecutionContext, state: MigrationExecutionState) -> No
     state.pending_execution = state.execution
     state.pending_retry_recipe = state.retry_recipe
     original_tests = capture_test_contract(state.workspace.path)
-    ctx.guard = RepairSnapshot.capture(state.workspace.path)
+    ctx.guard = RepairSnapshot.capture(
+        state.workspace.path,
+        for_review=ctx.policy().review_after is not ReviewAfter.OFF and not state.accepted_repairs,
+    )
     if stage.uses_model:
         with observe_llm(
             "repair", run_id=state.run_id, plan_id=state.plan.plan_id, repair_attempt=state.attempt
@@ -118,9 +122,17 @@ def evaluate_repair(ctx: MigrationExecutionContext, state: MigrationExecutionSta
         if ctx.pending is not None:
             ctx.pending.accept_last()
             ctx.pending = None
+        review_enabled = ctx.policy().review_after is not ReviewAfter.OFF
         if ctx.guard is not None:
-            ctx.guard.close()
+            if review_enabled and not state.accepted_repairs:
+                ctx.review_baseline = ctx.guard
+            else:
+                ctx.guard.close()
             ctx.guard = None
+        if review_enabled:
+            kind: RepairKind = "ai" if stage.uses_model else "deterministic"
+            if kind not in state.accepted_repairs:
+                state.accepted_repairs.append(kind)
         state.build = state.candidate
         state.model_applied = state.model_applied or stage.uses_model
     else:
