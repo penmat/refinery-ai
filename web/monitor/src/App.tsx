@@ -604,6 +604,11 @@ export default function App() {
                         )}
                     </div>
                   </div>
+                  <ProjectSummary
+                    available={hasProjectSummary}
+                    projectName={null}
+                    initialAnalysis={initialAnalysis}
+                  />
                   <RunVerdict
                     status={summary.status}
                     confirmedSuccess={verified}
@@ -1228,13 +1233,6 @@ export default function App() {
                     )}
                   </section>
                 </div>
-              )}
-              {modernization && (
-                <ProjectSummary
-                  available={hasProjectSummary}
-                  projectName={projectName}
-                  initialAnalysis={initialAnalysis}
-                />
               )}
             </>
           )}

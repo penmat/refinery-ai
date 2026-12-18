@@ -868,6 +868,10 @@ it.each([true, false])(
     const link = await screen.findByRole("link", {
       name: "View project summary",
     });
+    const tabs = screen.getByRole("tablist", { name: "Run evidence" });
+    expect(link.compareDocumentPosition(tabs)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     const line = within(
       screen.getByRole("region", { name: "Project overview" }),
     );
