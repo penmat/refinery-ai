@@ -53,7 +53,14 @@ def _stop_process_group(process: subprocess.Popen[bytes]) -> None:
 
 
 def _invoke(
-    command: list[str], repository: Path, prompt: str, timeout: int, limit: int, label: str
+    command: list[str],
+    repository: Path,
+    prompt: str,
+    timeout: int,
+    limit: int,
+    label: str,
+    *,
+    operation: str = "repair",
 ) -> VerificationResult:
     started = time.monotonic()
     buffers = {"stdout": b"", "stderr": b""}
@@ -93,7 +100,7 @@ def _invoke(
     stdout = buffers["stdout"].decode("utf-8", errors="replace")[-limit:] if limit > 0 else ""
     stderr = buffers["stderr"].decode("utf-8", errors="replace")[-limit:] if limit > 0 else ""
     if timed_out:
-        stderr = f"{label} repair timed out after {timeout} seconds.\n{stderr}"
+        stderr = f"{label} {operation} timed out after {timeout} seconds.\n{stderr}"
     elif process.returncode:
         stderr = f"{label} exited with exit code {process.returncode}.\n{stderr}"
     return VerificationResult(

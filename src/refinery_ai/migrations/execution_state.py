@@ -18,12 +18,16 @@ from refinery_ai.models import (
     StepResult,
     VerificationResult,
 )
+from refinery_ai.repair_review import RepairKind, RepairReview, ReviewAfter, ReviewAgent
 
 
 class MigrationPolicy(BaseModel):
     resumable: bool = True
     repair_mode: str = "disabled"
     repair_backend: str = "internal"
+    review_after: ReviewAfter = ReviewAfter.OFF
+    review_agent: ReviewAgent | None = None
+    review_timeout_seconds: int = Field(default=120, gt=0)
     repair_model: str | None = None
     coding_agent_model: str | None = None
     coding_agent_provider: str | None = None
@@ -139,6 +143,8 @@ class MigrationExecutionState(BaseModel):
     build: VerificationResult | None = None
     candidate: VerificationResult | None = None
     repairs: list[VerificationResult] = Field(default_factory=list)
+    accepted_repairs: list[RepairKind] = Field(default_factory=list)
+    repair_review: RepairReview | None = None
     stage_index: int = 0
     attempt: int = 0
     pending: bool = False

@@ -6,6 +6,7 @@ from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from refinery_ai.models import CodingAgentPermissions, RepairBackend, RepairMode
+from refinery_ai.repair_review import ReviewAfter, ReviewAgent
 
 
 class Settings(BaseSettings):
@@ -16,6 +17,9 @@ class Settings(BaseSettings):
     planner_model: str = "openai:gpt-5.6-luna"
     repair_model: str = "openai:gpt-5.6-luna"
     repair_backend: RepairBackend = RepairBackend.INTERNAL
+    review_after: ReviewAfter = ReviewAfter.OFF
+    review_agent: ReviewAgent | None = None
+    review_timeout_seconds: int = Field(default=120, gt=0)
     pi_executable: str = "pi"
     opencode_executable: str = "opencode"
     codex_executable: str = "codex"

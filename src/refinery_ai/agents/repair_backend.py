@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from refinery_ai.agents.ai_repair import AiRepairAgent
 from refinery_ai.agents.cli_repair import CliRepairAgent
+from refinery_ai.agents.cli_review import validate_review_agent
 from refinery_ai.agents.coding_agents import (
     ClaudeRepairAgent,
     CodexRepairAgent,
@@ -21,6 +22,7 @@ from refinery_ai.models import RepairBackend, RepairMode
 
 
 def validate_repair_policy(settings: Settings) -> None:
+    validate_review_agent(settings.review_after, settings.review_agent)
     if (
         settings.repair_backend is not RepairBackend.INTERNAL
         and settings.repair_mode is RepairMode.LOCAL
@@ -89,6 +91,9 @@ def migration_policy(settings: Settings) -> MigrationPolicy:
     return MigrationPolicy(
         repair_mode=settings.repair_mode.value,
         repair_backend=settings.repair_backend.value,
+        review_after=settings.review_after,
+        review_agent=settings.review_agent,
+        review_timeout_seconds=settings.review_timeout_seconds,
         repair_model=settings.repair_model
         if settings.repair_backend is RepairBackend.INTERNAL
         else None,

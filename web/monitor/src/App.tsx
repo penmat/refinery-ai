@@ -1057,6 +1057,32 @@ export default function App() {
                                       unknown.
                                     </p>
                                   )}
+                                  {visit.repair_review && (
+                                    <div className="plan-migrations">
+                                      <h4>Review findings</h4>
+                                      <p className="subtle">
+                                        Codex · {visit.repair_review.repairs.map((kind) =>
+                                          kind === "ai" ? "AI repair" : "Deterministic repair",
+                                        ).join(", ")}
+                                      </p>
+                                      {visit.repair_review.unavailable_reason ? (
+                                        <p className="detail-note">
+                                          {visit.repair_review.unavailable_reason}
+                                        </p>
+                                      ) : visit.repair_review.findings.length ? (
+                                        <ol>
+                                          {visit.repair_review.findings.map((finding, index) => (
+                                            <li key={index}>
+                                              <code>{finding.path}:{finding.line}</code>
+                                              <span>{finding.message}</span>
+                                            </li>
+                                          ))}
+                                        </ol>
+                                      ) : (
+                                        <p className="detail-note">No findings.</p>
+                                      )}
+                                    </div>
+                                  )}
                                   {visit.migrations != null && (
                                     <div className="plan-migrations">
                                       <h4>

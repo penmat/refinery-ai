@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from refinery_ai.assessment.models import Assessment, Category, Deduction
 from refinery_ai.models import DiscoverySnapshot
+from refinery_ai.repair_review import RepairReview
 from refinery_ai.test_coverage import InitialTestCoverage
 
 
@@ -126,6 +127,7 @@ class MonitorEvent(BaseModel):
     migrations: list[PlannedMigration] | None = None
     repair_stage: str | None = None
     repair_attempt: int | None = None
+    repair_review: RepairReview | None = None
     java: int | None = None
     checkpoint: str | None = None
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from refinery_ai.agents.cli_review import validate_review_agent
 from refinery_ai.agents.repair_snapshot import RepairSnapshot
 from refinery_ai.migrations.events import MigrationReporter
 from refinery_ai.migrations.execution_state import (
@@ -31,6 +32,7 @@ class MigrationExecutionContext:
         self.reporter: MigrationReporter | None = None
         self.pending: TransactionalMigrationRepairer | None = None
         self.guard: RepairSnapshot | None = None
+        self.review_baseline: RepairSnapshot | None = None
         self.stages: tuple[MigrationRepairStage, ...] = runner.repair_stages or ()
         if runner.repair_stages is None:
             self.stages = (
@@ -38,6 +40,9 @@ class MigrationExecutionContext:
                 if runner.repairer is not None
                 else ()
             )
+
+        policy = self.policy()
+        validate_review_agent(policy.review_after, policy.review_agent)
 
     def policy(self) -> MigrationPolicy:
         return self.runner.policy or MigrationPolicy(
@@ -56,6 +61,11 @@ class MigrationExecutionContext:
     def workspace(self, state: MigrationExecutionState) -> StepWorkspace:
         assert state.workspace is not None
         return StepWorkspace(**state.workspace.model_dump())
+
+    def close_review_baseline(self) -> None:
+        if self.review_baseline is not None:
+            self.review_baseline.close()
+            self.review_baseline = None
 
     def rollback_pending(self) -> None:
         if self.pending is not None:

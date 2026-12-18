@@ -141,6 +141,30 @@ a green checkpoint can be published. Choosing an external agent never silently f
 internal repair.
 <!-- TODO: define "improves" (e.g. fewer compile errors, build gets further, fewer failing tests). -->
 
+## Optional repair review
+
+Enable review for a migration, profile run, modernization run, or corpus run.
+
+```bash
+uv run refinery migrate /path/to/java-project --apply \
+  --review-after both --review-agent codex
+```
+
+Use `--review-after ai` for accepted AI repairs, `deterministic` for accepted
+deterministic repairs, or `both` for either kind. Review runs once per matching
+step after verification passes and before the checkpoint. A step that needed
+both kinds of repair uses one review of the combined diff.
+
+Review is off by default. Enabling it requires an installed and authenticated
+Codex agent. Use `--codex-executable` or `REFINERY_CODEX_EXECUTABLE` to specify its
+path. Review uses Codex authentication in a fresh read-only session with the
+standard Codex model and tools. The review agent setting is independent of the
+repair backend and AI repair mode.
+
+In the migration workflow, select **Review** to see the reviewer, repair kinds,
+and findings with file and line numbers. A timeout or invalid response is shown
+as unavailable. Review is informational and the verified migration continues.
+
 ## Local models
 
 For internal repair, `--repair-mode local` requires `REFINERY_OLLAMA_BASE_URL` to resolve to

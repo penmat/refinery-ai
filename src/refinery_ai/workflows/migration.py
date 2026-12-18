@@ -14,7 +14,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
-from refinery_ai.migrations import baseline, repair_execution, step_execution
+from refinery_ai.migrations import baseline, repair_execution, review_execution, step_execution
 from refinery_ai.migrations.events import MigrationReporter
 from refinery_ai.migrations.execution_context import MigrationExecutionContext
 from refinery_ai.migrations.execution_state import (
@@ -81,6 +81,7 @@ def build_migration_graph(
         "select_repair": repair_execution.select_repair,
         "repair": repair_execution.repair,
         "evaluate_repair": repair_execution.evaluate_repair,
+        "review": review_execution.review,
         "checkpoint_step": step_execution.checkpoint_step,
         "record_step_failure": step_execution.record_step_failure,
         "publish_result": step_execution.publish_result,
@@ -140,6 +141,7 @@ def build_migration_graph(
                         outcome=value.outcome
                         or (result.status.value if isinstance(result, MigrationRun) else None),
                         failure_reason=value.failure_reason or value.failure_message or None,
+                        repair_review=value.repair_review if name == "review" else None,
                         checkpoint=value.current_revision,
                         stage=stage,
                     )
@@ -270,15 +272,21 @@ def build_migration_graph(
         lambda s: "verify_candidate" if s["data"].pending else "select_repair",
         ["verify_candidate", "select_repair"],
     )
+
+    def after_repair(s: MigrationGraphState) -> str:
+        value = s["data"]
+        if value.build is None or not value.build.green:
+            return "select_repair"
+        ctx = nested.context if nested is not None else context
+        assert ctx is not None
+        if ctx.policy().review_after.matches(value.accepted_repairs):
+            return "review"
+        return "checkpoint_step"
+
     graph.add_conditional_edges(
-        "evaluate_repair",
-        lambda s: (
-            "checkpoint_step"
-            if s["data"].build is not None and s["data"].build.green
-            else "select_repair"
-        ),
-        ["checkpoint_step", "select_repair"],
+        "evaluate_repair", after_repair, ["checkpoint_step", "select_repair", "review"]
     )
+    graph.add_edge("review", "checkpoint_step")
     graph.add_conditional_edges(
         "checkpoint_step",
         lambda s: (
@@ -433,7 +441,7 @@ def migration_invocation(
             error = failure
             raise
         finally:
-            for cleanup in (ctx.rollback_pending, ctx.reporter.close):
+            for cleanup in (ctx.rollback_pending, ctx.close_review_baseline, ctx.reporter.close):
                 try:
                     cleanup()
                 except BaseException as failure:

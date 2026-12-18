@@ -10,6 +10,7 @@ STEP_PHASES = frozenset(
         "select_repair",
         "repair",
         "evaluate_repair",
+        "review",
         "checkpoint_step",
         "record_step_failure",
     }

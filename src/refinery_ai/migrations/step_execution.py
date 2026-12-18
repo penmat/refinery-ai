@@ -28,6 +28,8 @@ def prepare_step(ctx: MigrationExecutionContext, state: MigrationExecutionState)
     state.workspace = None
     state.execution = state.build = state.candidate = None
     state.repairs = []
+    state.accepted_repairs = []
+    state.repair_review = None
     state.stage_index = state.attempt = 0
     state.pending = False
     state.model_applied = state.retry_recipe = False
@@ -196,6 +198,7 @@ def contract_for_step(state: MigrationExecutionState) -> MigrationContract | Non
 
 
 def checkpoint_step(ctx: MigrationExecutionContext, state: MigrationExecutionState) -> None:
+    ctx.close_review_baseline()
     step = state.plan.steps[state.index - 1]
     assert state.execution is not None and state.execution.green
     checkpoint = None

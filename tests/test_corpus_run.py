@@ -467,6 +467,8 @@ def test_corpus_forwards_explicit_agent_configuration_to_child(
         tmp_path / "out",
         profile="test",
         repair_backend="pi",
+        review_after="both",
+        review_agent="codex",
         coding_agent_model="local/model",
         coding_agent_provider="custom",
         pi_executable="/custom/pi",
@@ -479,6 +481,8 @@ def test_corpus_forwards_explicit_agent_configuration_to_child(
     command = commands[-1]
     for flag, value in [
         ("--repair-backend", "pi"),
+        ("--review-after", "both"),
+        ("--review-agent", "codex"),
         ("--opencode-executable", "/custom/opencode"),
         ("--codex-executable", "/custom/codex"),
         ("--claude-executable", "/custom/claude"),
@@ -502,6 +506,7 @@ def test_corpus_omitted_permissions_do_not_become_explicit_in_child(tmp_path, mo
     monkeypatch.setattr(CorpusRunner, "_profile_state", lambda *args: (1, True))
     CorpusRunner(corpus, tmp_path / "out", profile="test").run([corpus.projects[1]])
     assert "--coding-agent-permissions" not in commands[-1]
+    assert commands[-1][commands[-1].index("--review-after") + 1] == "off"
 
 
 @pytest.mark.parametrize("mode", ["full", "minimal", "recommended", None])

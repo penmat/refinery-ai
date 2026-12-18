@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from refinery_ai.migrations.execution_state import MigrationExecutionState
 from refinery_ai.monitor.models import PlannedMigration
+from refinery_ai.repair_review import RepairReview
 from refinery_ai.test_coverage import InitialTestCoverage
 
 
@@ -41,6 +42,7 @@ class MigrationEvent(BaseModel):
     migrations: list[PlannedMigration] | None = None
     repair_stage: str | None = None
     repair_attempt: int | None = None
+    repair_review: RepairReview | None = None
     java: int | None = None
     duration_seconds: float | None = None
     outcome: str | None = None
@@ -123,6 +125,7 @@ class MigrationReporter:
         output_tokens: int | None = None,
         checkpoint: str | None = None,
         stage: str | None = None,
+        repair_review: RepairReview | None = None,
         initial_test_coverage: InitialTestCoverage | None = None,
     ) -> MigrationEvent:
         step = (
@@ -163,6 +166,7 @@ class MigrationReporter:
                     "select_repair",
                     "repair",
                     "evaluate_repair",
+                    "review",
                     "checkpoint_step",
                     "record_step_failure",
                 )
@@ -176,6 +180,7 @@ class MigrationReporter:
             ),
             repair_stage=stage,
             repair_attempt=state.attempt or None,
+            repair_review=repair_review,
             java=state.current_java,
             duration_seconds=duration,
             outcome=outcome,

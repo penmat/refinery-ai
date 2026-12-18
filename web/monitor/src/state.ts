@@ -31,6 +31,13 @@ export interface PlannedMigration {
   name: string;
 }
 
+export interface RepairReview {
+  agent: string;
+  repairs: ("deterministic" | "ai")[];
+  findings: { path: string; line: number; message: string }[];
+  unavailable_reason?: string | null;
+}
+
 export interface MonitorEvent {
   schema_version: 1;
   run_id: string;
@@ -65,6 +72,7 @@ export interface MonitorEvent {
   migrations?: PlannedMigration[] | null;
   repair_stage?: string | null;
   repair_attempt?: number | null;
+  repair_review?: RepairReview | null;
   java?: number | null;
   checkpoint?: string | null;
   parent_run_id?: string | null;
