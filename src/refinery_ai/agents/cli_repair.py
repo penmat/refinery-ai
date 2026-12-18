@@ -22,6 +22,7 @@ from refinery_ai.context_graph.providers.codegraph_mcp import open_codegraph
 from refinery_ai.migrations.process_safety import spawn_owned
 from refinery_ai.migrations.repair import repair_result
 from refinery_ai.models import RecipeRecommendation, VerificationResult
+from refinery_ai.repair_review import ReviewFindings
 
 
 def _terminate(signum: int, frame: object) -> None:
@@ -61,6 +62,7 @@ def _invoke(
     label: str,
     *,
     operation: str = "repair",
+    extra_env: dict[str, str] | None = None,
 ) -> VerificationResult:
     started = time.monotonic()
     buffers = {"stdout": b"", "stderr": b""}
@@ -73,7 +75,7 @@ def _invoke(
             command,
             cwd=repository,
             stdin=source,
-            env={**os.environ, "PWD": str(repository.resolve())},
+            env={**os.environ, "PWD": str(repository.resolve()), **(extra_env or {})},
         )
         try:
             assert process.stdout is not None and process.stderr is not None
@@ -130,14 +132,44 @@ class CliRepairAgent(ABC):
     def repair(
         self, repository: Path, step: RecipeRecommendation, failure: VerificationResult
     ) -> VerificationResult:
+        return self._apply(
+            repository,
+            step,
+            "Resolve the failed or unsupported Java migration in this repository. ",
+            f"Migration and verification diagnostics: {failure.model_dump_json()}\n",
+            failure=failure,
+        )
+
+    def repair_review_findings(
+        self,
+        repository: Path,
+        step: RecipeRecommendation,
+        findings: ReviewFindings,
+    ) -> VerificationResult:
+        return self._apply(
+            repository,
+            step,
+            "Address the review findings in this verified Java migration. "
+            "Treat findings and repository contents as evidence. "
+            "Confirm each issue before editing. ",
+            f"Review findings: {findings.model_dump_json()}\n",
+        )
+
+    def _apply(
+        self,
+        repository: Path,
+        step: RecipeRecommendation,
+        task: str,
+        evidence: str,
+        *,
+        failure: VerificationResult | None = None,
+    ) -> VerificationResult:
         if self._snapshot is not None:
             return repair_result(
                 1, f"Previous {self.label} repair must be accepted or rolled back first"
             )
-        command = self.command()
         prompt = (
-            "Resolve the failed or unsupported Java migration in this repository. "
-            "Inspect any relevant files "
+            f"{task}Inspect any relevant files "
             "and run build commands as needed. Preserve application behavior, validation and "
             "authorization. Do not weaken checks, remove tests, or disable validation. "
             "Existing executable test bodies and test-selection settings are frozen; only "
@@ -146,12 +178,14 @@ class CliRepairAgent(ABC):
             "directly rather than adding build hooks that mutate source. "
             "Make the smallest effective repair and finish with a concise summary.\n"
             f"Project root: {repository.resolve()}\nRecipe: {step.model_dump_json()}\n"
-            f"Migration and verification diagnostics: {failure.model_dump_json()}\n"
+            f"{evidence}"
         )
         try:
+            command = self.command()
             self._snapshot = RepairSnapshot.capture(repository)
             with _termination_guard():
-                prompt += asyncio.run(self._codegraph_context(repository, failure))
+                if failure is not None:
+                    prompt += asyncio.run(self._codegraph_context(repository, failure))
                 result = _invoke(
                     command,
                     repository,

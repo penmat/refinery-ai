@@ -265,6 +265,8 @@ class ModernizationRunner:
             if policy.review_after is ReviewAfter.OFF
             else set()
         )
+        if not policy.review_repair_attempts:
+            excluded.add("review_repair_attempts")
         settings_digest = hashlib.sha256(
             json.dumps(
                 {

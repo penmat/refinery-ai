@@ -942,7 +942,7 @@ it("shows review findings and distinguishes unavailable reviews when the node is
       event_id: `event-${i}`, execution_id: `visit-${i}`,
       phase: "review", lifecycle: "completed", generation: 1,
       timestamp: "2026-12-14T11:00:00Z",
-      repair_review: { agent: "codex", repairs: ["deterministic", "ai"], ...report },
+      repair_review: { agent: "pi", repairs: ["deterministic", "ai"], ...report },
     })),
   };
   vi.stubGlobal("EventSource", Stream);
@@ -954,6 +954,7 @@ it("shows review findings and distinguishes unavailable reviews when the node is
   fireEvent.click(await screen.findByRole("button", { name: "Open Review node" }));
   expect(screen.getByText("src/Example.java:12")).toBeTruthy();
   expect(screen.getByText("The fix changes return values.")).toBeTruthy();
+  expect(screen.getAllByText(/Pi · Deterministic repair, AI repair/)).toHaveLength(3);
   expect(screen.getByText("The review agent timed out.")).toBeTruthy();
   expect(screen.getByText("No findings.")).toBeTruthy();
 });

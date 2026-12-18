@@ -167,6 +167,7 @@ class MigrationReporter:
                     "repair",
                     "evaluate_repair",
                     "review",
+                    "repair_review_findings",
                     "checkpoint_step",
                     "record_step_failure",
                 )
@@ -179,7 +180,11 @@ class MigrationReporter:
                 else None
             ),
             repair_stage=stage,
-            repair_attempt=state.attempt or None,
+            repair_attempt=(
+                state.review_repairs_used + 1
+                if phase == "repair_review_findings"
+                else state.attempt or None
+            ),
             repair_review=repair_review,
             java=state.current_java,
             duration_seconds=duration,

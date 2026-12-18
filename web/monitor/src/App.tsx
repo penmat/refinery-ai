@@ -59,6 +59,17 @@ import {
 } from "./state";
 import { WorkflowGraph } from "./WorkflowGraph";
 
+function reviewAgentName(agent: string): string {
+  const names: Record<string, string> = {
+    internal: "Internal",
+    codex: "Codex",
+    pi: "Pi",
+    claude: "Claude",
+    opencode: "OpenCode",
+  };
+  return names[agent] ?? agent;
+}
+
 export default function App() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [projectName, setProjectName] = useState<string | null>(null);
@@ -1061,7 +1072,7 @@ export default function App() {
                                     <div className="plan-migrations">
                                       <h4>Review findings</h4>
                                       <p className="subtle">
-                                        Codex · {visit.repair_review.repairs.map((kind) =>
+                                        {reviewAgentName(visit.repair_review.agent)} · {visit.repair_review.repairs.map((kind) =>
                                           kind === "ai" ? "AI repair" : "Deterministic repair",
                                         ).join(", ")}
                                       </p>

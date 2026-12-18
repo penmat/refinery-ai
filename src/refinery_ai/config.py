@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     review_after: ReviewAfter = ReviewAfter.OFF
     review_agent: ReviewAgent | None = None
     review_timeout_seconds: int = Field(default=120, gt=0)
+    review_repair_attempts: int = Field(default=0, ge=0)
     pi_executable: str = "pi"
     opencode_executable: str = "opencode"
     codex_executable: str = "codex"

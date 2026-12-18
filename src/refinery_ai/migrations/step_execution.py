@@ -30,6 +30,7 @@ def prepare_step(ctx: MigrationExecutionContext, state: MigrationExecutionState)
     state.repairs = []
     state.accepted_repairs = []
     state.repair_review = None
+    state.seen_review_findings.clear()
     state.stage_index = state.attempt = 0
     state.pending = False
     state.model_applied = state.retry_recipe = False
@@ -93,11 +94,15 @@ def execute_recipe(ctx: MigrationExecutionContext, state: MigrationExecutionStat
         state.failure_message = f"Migration failed: {step.recipe}"
 
 
-def verify_candidate(ctx: MigrationExecutionContext, state: MigrationExecutionState) -> None:
+def verify_candidate(
+    ctx: MigrationExecutionContext, state: MigrationExecutionState, *, review_repair: bool = False
+) -> None:
     assert state.workspace is not None
     step = state.plan.steps[state.index - 1]
     snapshot = state.plan.snapshot.model_copy(update={"repository": state.workspace.path})
-    if state.pending:
+    if review_repair:
+        ctx.progress(f"Verifying repair of review findings: {label(state)}")
+    elif state.pending:
         stage = ctx.stages[state.stage_index]
         ctx.progress(f"Verifying {stage.name} repair {state.attempt}: {label(state)}")
     else:
@@ -152,7 +157,8 @@ def verify_candidate(ctx: MigrationExecutionContext, state: MigrationExecutionSt
         state.workspace.artifact_directory / "checks",
         result,
         environment=lambda java: ctx.environment(java or state.current_java),
-        agent_applied=state.model_applied
+        agent_applied=review_repair
+        or state.model_applied
         or (state.pending and ctx.stages[state.stage_index].uses_model),
     )
     if state.retry_recipe and result.failure_kind != "integrity":

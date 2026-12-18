@@ -28,6 +28,7 @@ class MigrationPolicy(BaseModel):
     review_after: ReviewAfter = ReviewAfter.OFF
     review_agent: ReviewAgent | None = None
     review_timeout_seconds: int = Field(default=120, gt=0)
+    review_repair_attempts: int = Field(default=0, ge=0)
     repair_model: str | None = None
     coding_agent_model: str | None = None
     coding_agent_provider: str | None = None
@@ -145,6 +146,8 @@ class MigrationExecutionState(BaseModel):
     repairs: list[VerificationResult] = Field(default_factory=list)
     accepted_repairs: list[RepairKind] = Field(default_factory=list)
     repair_review: RepairReview | None = None
+    review_repairs_used: int = 0
+    seen_review_findings: set[str] = Field(default_factory=set)
     stage_index: int = 0
     attempt: int = 0
     pending: bool = False

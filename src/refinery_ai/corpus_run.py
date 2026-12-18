@@ -177,6 +177,7 @@ class CorpusRunner:
         repair_backend: RepairBackend | str = RepairBackend.INTERNAL,
         review_after: ReviewAfter | str = ReviewAfter.OFF,
         review_agent: ReviewAgent | str | None = None,
+        review_repair_attempts: int = 0,
         coding_agent_model: str | None = None,
         coding_agent_provider: str | None = None,
         pi_executable: str = "pi",
@@ -217,6 +218,7 @@ class CorpusRunner:
         self.repair_backend = RepairBackend(repair_backend)
         self.review_after = ReviewAfter(review_after)
         self.review_agent = ReviewAgent(review_agent) if review_agent is not None else None
+        self.review_repair_attempts = review_repair_attempts
         self.coding_agent_model = coding_agent_model
         self.coding_agent_provider = coding_agent_provider
         self.pi_executable = pi_executable
@@ -383,7 +385,14 @@ class CorpusRunner:
                             self.pi_executable,
                         ]
                     )
-                    command.extend(["--review-after", self.review_after.value])
+                    command.extend(
+                        [
+                            "--review-after",
+                            self.review_after.value,
+                            "--review-repair-attempts",
+                            str(self.review_repair_attempts),
+                        ]
+                    )
                     for flag, value in (
                         ("--review-agent", self.review_agent.value if self.review_agent else None),
                         ("--opencode-executable", self.opencode_executable),

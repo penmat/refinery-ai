@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from refinery_ai.models import RepairBackend
+
 RepairKind = Literal["deterministic", "ai"]
 
 
@@ -18,8 +20,7 @@ class ReviewAfter(StrEnum):
         return bool(repairs) and (self is ReviewAfter.BOTH or self.value in repairs)
 
 
-class ReviewAgent(StrEnum):
-    CODEX = "codex"
+ReviewAgent = RepairBackend
 
 
 class ReviewFinding(BaseModel):

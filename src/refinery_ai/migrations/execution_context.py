@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from refinery_ai.agents.cli_review import validate_review_agent
+from refinery_ai.agents.repair_backend import (
+    build_coding_agent,
+    build_review_repair_agent,
+    internal_review_agent,
+    validate_configured_review,
+)
 from refinery_ai.agents.repair_snapshot import RepairSnapshot
 from refinery_ai.migrations.events import MigrationReporter
 from refinery_ai.migrations.execution_state import (
@@ -14,6 +19,8 @@ from refinery_ai.migrations.execution_state import (
 )
 from refinery_ai.migrations.repair import MigrationRepairStage, TransactionalMigrationRepairer
 from refinery_ai.migrations.worktrees import GitWorktreeManager, StepWorkspace
+from refinery_ai.models import RepairBackend
+from refinery_ai.repair_review import ReviewAfter
 
 if TYPE_CHECKING:
     from refinery_ai.migrations.run_store import MigrationRunStore
@@ -42,7 +49,16 @@ class MigrationExecutionContext:
             )
 
         policy = self.policy()
-        validate_review_agent(policy.review_after, policy.review_agent)
+        backend = RepairBackend(policy.repair_backend)
+        validate_configured_review(policy)
+        self.reviewer = None
+        if policy.review_after is not ReviewAfter.OFF:
+            self.reviewer = (
+                internal_review_agent(self.stages)
+                if backend is RepairBackend.INTERNAL
+                else build_coding_agent(policy, read_only=True)
+            )
+        self.review_repairer = build_review_repair_agent(policy, self.stages)
 
     def policy(self) -> MigrationPolicy:
         return self.runner.policy or MigrationPolicy(
