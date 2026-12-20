@@ -812,7 +812,7 @@ it("shows recorded test coverage from the Tests tab", async () => {
 });
 
 it.each([true, false])(
-  "opens the project summary with a saved report available: %s",
+  "offers the full report inside the project summary when available: %s",
   async (saved) => {
     const run: Run = {
       run_id: "a".repeat(32),
@@ -883,6 +883,7 @@ it.each([true, false])(
       screen.getByRole("region", { name: "Project overview" }),
     );
     await line.findByText("Initial project · Maven · Java 8 · Spring Boot");
+    expect(screen.queryByRole("link", { name: "View full summary" })).toBeNull();
     expect(
       fetcher.mock.calls.some(([path]) => path === "/api/project-summary"),
     ).toBe(false);
@@ -893,24 +894,36 @@ it.each([true, false])(
     expect(
       screen.queryByRole("row", { name: "petclinic-web 21 —" }),
     ).toBeNull();
-    if (saved) {
-      expect(
-        await screen.findByRole("heading", { name: "External interfaces" }),
-      ).toBeTruthy();
-      expect(screen.getByText("GET /orders")).toBeTruthy();
-      expect(screen.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
-      expect(container.querySelector("img[src='x']")).toBeNull();
-    } else {
-      expect(
-        fetcher.mock.calls.some(([path]) => path === "/api/project-summary"),
-      ).toBe(false);
-    }
-    fireEvent.click(
-      screen.getByRole("button", { name: "Close project summary" }),
-    );
     expect(
-      screen.queryByRole("heading", { name: "External interfaces" }),
-    ).toBeNull();
+      fetcher.mock.calls.some(([path]) => path === "/api/project-summary"),
+    ).toBe(false);
+
+    const panel = within(
+      screen.getByRole("region", { name: "Project summary" }),
+    );
+    if (saved) {
+      const fullLink = panel.getByRole("link", {
+        name: "View full summary",
+      });
+      fireEvent.click(fullLink);
+      const fullReport = within(
+        panel.getByRole("region", { name: "Full summary" }),
+      );
+      expect(
+        await fullReport.findByRole("heading", { name: "External interfaces" }),
+      ).toBeTruthy();
+      expect(panel.getByRole("row", { name: "petclinic-web 8 —" })).toBeTruthy();
+      expect(fullReport.getByText("GET /orders")).toBeTruthy();
+      expect(fullReport.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
+      expect(container.querySelector("img[src='x']")).toBeNull();
+      fireEvent.click(panel.getByRole("link", { name: "Hide full summary" }));
+      expect(
+        panel.queryByRole("heading", { name: "External interfaces" }),
+      ).toBeNull();
+    } else {
+      expect(panel.queryByRole("link", { name: "View full summary" })).toBeNull();
+    }
+    fireEvent.click(panel.getByRole("button", { name: "Close project summary" }));
     expect(document.activeElement).toBe(link);
   },
 );

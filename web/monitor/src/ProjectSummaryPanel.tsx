@@ -78,6 +78,36 @@ function InitialProjectDetails({ analysis }: { analysis: AnalysisSummary }) {
   );
 }
 
+function FullSummary() {
+  const [report, setReport] = useState<ProjectSummaryReport | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void getProjectSummary(controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setReport(value);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setLoadError(true);
+      });
+    return () => controller.abort();
+  }, []);
+
+  if (loadError) return <p role="alert">The full summary could not be read.</p>;
+  if (!report) return <p role="status">Loading full summary…</p>;
+  return (
+    <>
+      <small>
+        Saved by Analyze ·{" "}
+        <time dateTime={report.saved_at}>
+          {new Date(report.saved_at).toLocaleString()}
+        </time>
+      </small>
+      <SummaryContent markdown={report.markdown} />
+    </>
+  );
+}
+
 export default function ProjectSummaryPanel({
   available,
   initialAnalysis,
@@ -88,23 +118,11 @@ export default function ProjectSummaryPanel({
   onClose: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
-  const [report, setReport] = useState<ProjectSummaryReport | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const [fullOpen, setFullOpen] = useState(false);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
   }, []);
-  useEffect(() => {
-    if (!available) return;
-    const controller = new AbortController();
-    void getProjectSummary(controller.signal)
-      .then((value) => {
-        if (!controller.signal.aborted) setReport(value);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setLoadError(true);
-      });
-    return () => controller.abort();
-  }, [available]);
+
   return (
     <section
       id="project-summary"
@@ -123,22 +141,26 @@ export default function ProjectSummaryPanel({
         {initialAnalysis && (
           <InitialProjectDetails analysis={initialAnalysis} />
         )}
-        {available && loadError && (
-          <p role="alert">The saved Analyze summary could not be read.</p>
-        )}
-        {available && !report && !loadError && (
-          <p role="status">Loading project summary…</p>
-        )}
-        {available && report && (
+        {available && (
           <>
-            <h4>Saved Analyze report</h4>
-            <small>
-              Saved by Analyze ·{" "}
-              <time dateTime={report.saved_at}>
-                {new Date(report.saved_at).toLocaleString()}
-              </time>
-            </small>
-            <SummaryContent markdown={report.markdown} />
+            <a
+              href="#full-project-summary"
+              aria-controls="full-project-summary"
+              aria-expanded={fullOpen}
+              onClick={(event) => {
+                event.preventDefault();
+                setFullOpen((open) => !open);
+              }}
+            >
+              {fullOpen ? "Hide full summary" : "View full summary"}
+            </a>
+            <section
+              id="full-project-summary"
+              aria-label="Full summary"
+              hidden={!fullOpen}
+            >
+              {fullOpen && <FullSummary />}
+            </section>
           </>
         )}
       </div>

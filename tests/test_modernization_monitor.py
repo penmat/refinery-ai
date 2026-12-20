@@ -298,6 +298,66 @@ def test_new_request_is_monitored_before_destination_exists(tmp_path, monkeypatc
     assert {e.generation for e in snapshot.events} == {0}
 
 
+def test_initial_mode_analysis_saves_architecture_summary_before_planning(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from refinery_ai.monitor.server import create_app
+
+    (tmp_path / "pom.xml").write_text(
+        """<project><properties><java.version>21</java.version></properties>
+        <dependencies><dependency><groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-web</artifactId></dependency></dependencies></project>"""
+    )
+    source = tmp_path / "src/main/java/example/Orders.java"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        """package example;
+import org.springframework.web.bind.annotation.*;
+@RestController
+class Orders {
+    @GetMapping("/orders")
+    String orders() { return "orders"; }
+}
+"""
+    )
+    settings = Settings(state_directory="custom-state")
+    app = create_app(tmp_path, settings.state_directory, allowed_host="testserver")
+    report = tmp_path / settings.state_directory / "summary.md"
+    initial_report = None
+
+    def resolve(repository, target_java, mode, settings, *, evidence, plan_id, **kwargs):
+        nonlocal initial_report
+        with TestClient(app) as client:
+            assert client.get("/api/runs").json()["has_project_summary"] is True
+            response = client.get("/api/project-summary")
+            assert response.status_code == 200
+            markdown = response.json()["markdown"]
+            assert "# Project Architecture Summary" in markdown
+            assert "GET /orders" in markdown
+            assert "## Modernization posture" in markdown
+            assert "codegraph:" not in markdown
+        initial_report = report.stat().st_mtime_ns
+        plan = intent(
+            repository,
+            plan_id=plan_id,
+            mode=mode,
+            source_revision=evidence.revision,
+            build_fingerprint=evidence.build_fingerprint,
+            source_fingerprint=evidence.source_fingerprint,
+        )
+        IntentPlanStore(repository, settings.state_directory).save(plan)
+        return plan
+
+    monkeypatch.setattr("refinery_ai.modernization.resolver.resolve_intent", resolve)
+    runner = ModernizationRunner(tmp_path, settings, verify_final=lambda: True)
+    result = runner.run_new(target_java=21, mode="minimal", apply=True)
+
+    assert result.status == "completed"
+    assert report.stat().st_mtime_ns == initial_report
+    assert runner.run(result.plan_id, apply=True).status == "completed"
+    assert report.stat().st_mtime_ns == initial_report
+
+
 @pytest.mark.parametrize("phase", ["analyze", "plan"])
 @pytest.mark.parametrize("error", [RuntimeError, KeyboardInterrupt])
 def test_initial_failure_remains_visible(tmp_path, monkeypatch, phase, error):

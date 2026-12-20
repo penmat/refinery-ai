@@ -1460,7 +1460,8 @@ dd {
   gap: 10px;
 }
 .findings-link,
-.project-overview-line a {
+.project-overview-line a,
+.project-summary-content > a {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -1570,6 +1571,9 @@ dd {
 }
 .project-summary-content small {
   color: #68745e;
+}
+.project-summary-content > a {
+  margin-block: 12px;
 }
 .project-summary-content h4,
 .project-summary-content h5 {

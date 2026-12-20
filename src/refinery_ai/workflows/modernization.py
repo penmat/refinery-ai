@@ -156,10 +156,13 @@ def run_modernization_graph(
     def analyze(state: ModeGraphState) -> ModeGraphState:
         if intent is None:
             assert request is not None
-            evidence = runner.collect_initial(request)
+            evidence = runner.collect_initial(request, store.plan_id)
             return {"evidence": evidence, "route": "plan"}
         assert progress is not None
-        evidence = runner.collect(intent)
+        summary_run_id = (
+            store.plan_id if "evidence" not in state and not store.path.exists() else None
+        )
+        evidence = runner.collect(intent, summary_run_id=summary_run_id)
         record_coverage(evidence)
         expected = (
             progress.expected_revision,

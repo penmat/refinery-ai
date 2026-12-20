@@ -17,8 +17,10 @@ independently.
 
 Select a saved run to inspect its graph, individual node visits, recipe checkpoints, and activity.
 The top line shows the project facts from the run's first analysis. **View project summary**
-opens those details, including recorded module versions, while the workflow continues. If a
-separate `refinery analyze` report was saved for this repository, the panel also shows that report.
+opens those details, including recorded module versions, while the workflow continues.
+Inside that panel, **View full summary** opens the saved Project Architecture Summary. A
+modernization run saves it during its initial Analyze step using the evidence available in that
+mode. The standalone `refinery analyze` command can also save this report.
 
 - **Mode runs** (`minimal`, `recommended`, `full`) show analysis, batch planning, migration, and
   final verification. Verify runs the final build and tests and refreshes the assessment.

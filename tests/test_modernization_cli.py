@@ -124,11 +124,12 @@ def test_cli_analysis_progress_is_visible_before_initial_planning(tmp_path, monk
 
     catalog = JournalCatalog(tmp_path, Settings().state_directory)
 
-    def collect(repository, policy, settings):
+    def collect(repository, policy, settings, *, summary_run_id):
         assert policy.sonarqube
         report_progress("Starting SonarQube")
         runs = catalog.list_runs()
         assert len(runs) == 1
+        assert summary_run_id == runs[0].run_id
         event = catalog.snapshot(runs[0].run_id).events[-1]
         assert (event.phase, event.lifecycle, event.progress_message) == (
             "analyze",

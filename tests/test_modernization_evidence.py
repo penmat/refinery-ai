@@ -166,9 +166,12 @@ def test_collection_retains_analyzer_evidence_through_real_assessment(
         return run(command, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", commands)
-    observed = collect_evidence(tmp_path, mode_policy(mode), Settings())
+    observed = collect_evidence(tmp_path, mode_policy(mode), Settings(), summary_run_id="initial")
 
     assert calls == (["dependencies", "sonarqube"] if mode == "full" else ["dependencies"])
+    markdown = (tmp_path / ".refinery/summary.md").read_text()
+    assert f"- Status: {status}" in markdown
+    assert ("- codegraph: completed" in markdown) == (mode == "full")
     assert observed.assessment_score is not None
     assert observed.assessment_score.categories["dependencies"] == (
         100 if status == "completed" else None

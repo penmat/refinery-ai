@@ -2,22 +2,40 @@
 
 import hashlib
 import subprocess
+import tempfile
 from pathlib import Path
 from typing import Any
 
 from pydantic import Field
 
 from refinery_ai.assessment.engine import AssessmentEngine
-from refinery_ai.assessment.models import AnalyzerResult
+from refinery_ai.assessment.models import AnalyzerResult, Assessment
 from refinery_ai.config import Settings
+from refinery_ai.context_graph.builder import ContextGraphBuilder
+from refinery_ai.context_graph.contracts import ContextProvider
+from refinery_ai.context_graph.models import ContextGraphInfo
+from refinery_ai.context_graph.providers import (
+    CodeGraphProvider,
+    DatabaseProvider,
+    KafkaProvider,
+    RedisProvider,
+    SpringProvider,
+)
+from refinery_ai.context_graph.store import ContextGraphStore
 from refinery_ai.discovery import discover
 from refinery_ai.discovery_versions import observed_module_versions
+from refinery_ai.logging import get_logger
+from refinery_ai.migrations.run_store import safe_owned_path, safe_state_root
 from refinery_ai.models import DiscoverySnapshot
 from refinery_ai.modernization.models import AnalysisAvailability, Contract, EvidenceReference
 from refinery_ai.modernization.policy import ModePolicy
 from refinery_ai.monitor.models import AssessmentScore
 from refinery_ai.profile_run import dependency_inputs_fingerprint
 from refinery_ai.progress import report_progress
+from refinery_ai.summary import ProjectSummaryService
+from refinery_ai.summary.reporting import summary_markdown
+
+logger = get_logger(__name__)
 
 
 class ProjectEvidence(Contract):
@@ -72,7 +90,59 @@ def source_fingerprint(repository: Path, state_directory: Path = Path(".refinery
     return digest.hexdigest()
 
 
-def collect_evidence(repository: Path, policy: ModePolicy, settings: Settings) -> ProjectEvidence:
+def _build_context_graph(
+    snapshot: DiscoverySnapshot,
+    settings: Settings,
+    *,
+    codegraph: bool,
+    summary_run_id: str | None,
+) -> ContextGraphInfo:
+    providers: list[ContextProvider] = []
+    if codegraph:
+        providers.append(
+            CodeGraphProvider(
+                timeout=settings.codegraph_timeout_seconds,
+                output_limit=settings.max_output_characters,
+            )
+        )
+    graph_name = "context-graph.json"
+    if summary_run_id is not None:
+        providers.extend([SpringProvider(), DatabaseProvider(), KafkaProvider(), RedisProvider()])
+        graph_name = f"architecture-{summary_run_id}.json"
+    state_root = safe_state_root(snapshot.repository, settings.state_directory)
+    path = safe_owned_path(state_root, f"context/{graph_name}")
+    return ContextGraphBuilder(
+        providers,
+        store=ContextGraphStore(path),
+        optional_providers={provider.name for provider in providers} if summary_run_id else None,
+    ).build(snapshot.repository, snapshot)
+
+
+def _save_architecture_summary(
+    snapshot: DiscoverySnapshot,
+    assessment: Assessment,
+    graph: ContextGraphInfo,
+    settings: Settings,
+) -> None:
+    root = snapshot.repository
+    summary = ProjectSummaryService().summarize(
+        root, graph_path=graph.graph_path, snapshot=snapshot, assessment=assessment
+    )
+    state_root = safe_state_root(root, settings.state_directory)
+    path = safe_owned_path(state_root, "summary.md")
+    with tempfile.TemporaryDirectory(dir=state_root) as temporary:
+        draft = Path(temporary) / path.name
+        draft.write_text(summary_markdown(summary), encoding="utf-8")
+        draft.replace(path)
+
+
+def collect_evidence(
+    repository: Path,
+    policy: ModePolicy,
+    settings: Settings,
+    *,
+    summary_run_id: str | None = None,
+) -> ProjectEvidence:
     root = repository.expanduser().resolve()
     report_progress("Discovering project")
     snapshot = discover(root)
@@ -100,6 +170,7 @@ def collect_evidence(repository: Path, policy: ModePolicy, settings: Settings) -
         )
         result.references[0].detail = snapshot.model_dump_json()
     retained: dict[str, AnalyzerResult] = {}
+    graph: ContextGraphInfo | None = None
     for analyzer, enabled in [
         ("dependencies", policy.dependencies),
         ("sonarqube", policy.sonarqube),
@@ -110,29 +181,18 @@ def collect_evidence(repository: Path, policy: ModePolicy, settings: Settings) -
             continue
         try:
             if analyzer == "codegraph":
-                from refinery_ai.context_graph.builder import ContextGraphBuilder
-                from refinery_ai.context_graph.providers import CodeGraphProvider
-                from refinery_ai.context_graph.store import ContextGraphStore
-
-                graph = ContextGraphBuilder(
-                    [
-                        CodeGraphProvider(
-                            timeout=settings.codegraph_timeout_seconds,
-                            output_limit=settings.max_output_characters,
-                        )
-                    ],
-                    store=ContextGraphStore(
-                        settings.state_directory / "context/context-graph.json"
-                    ),
-                ).build(root, snapshot)
-                result.references.append(
-                    EvidenceReference(
-                        id="codegraph", source=str(graph.graph_path), detail=graph.summary()
-                    )
+                graph = _build_context_graph(
+                    snapshot, settings, codegraph=True, summary_run_id=summary_run_id
                 )
                 provider = next(
                     (p for p in graph.provider_runs if "codegraph" in p.provider.lower()), None
                 )
+                if provider and provider.status == "completed":
+                    result.references.append(
+                        EvidenceReference(
+                            id="codegraph", source=str(graph.graph_path), detail=graph.summary()
+                        )
+                    )
                 result.analysis.append(
                     AnalysisAvailability(
                         analyzer=analyzer,
@@ -202,4 +262,15 @@ def collect_evidence(repository: Path, policy: ModePolicy, settings: Settings) -
     except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
         # A missing measurement must not prevent modernization or look like a zero score.
         result.assessment_score = None
+    else:
+        if summary_run_id is not None:
+            report_progress("Generating project architecture summary")
+            try:
+                if graph is None:
+                    graph = _build_context_graph(
+                        snapshot, settings, codegraph=False, summary_run_id=summary_run_id
+                    )
+                _save_architecture_summary(snapshot, assessment, graph, settings)
+            except (OSError, RuntimeError, ValueError) as error:
+                logger.warning("Could not save project architecture summary: %s", error)
     return result

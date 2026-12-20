@@ -84,11 +84,18 @@ class ModernizationRunner:
             migrate,
         )
 
-    def collect(self, intent: ModernizationIntentPlan) -> ProjectEvidence:
+    def collect(
+        self, intent: ModernizationIntentPlan, *, summary_run_id: str | None = None
+    ) -> ProjectEvidence:
         return (
             self.collect_override()
             if self.collect_override
-            else collect_evidence(self.repository, mode_policy(intent.mode), self.settings)
+            else collect_evidence(
+                self.repository,
+                mode_policy(intent.mode),
+                self.settings,
+                summary_run_id=summary_run_id,
+            )
         )
 
     def verify_final(self, intent: ModernizationIntentPlan) -> bool:
@@ -158,11 +165,13 @@ class ModernizationRunner:
         with modernization_ownership(store.state_root, store.plan_id):
             return run_modernization_graph(self, None, None, store, max_cycles, request=request)
 
-    def collect_initial(self, request: ModernizationRequest) -> ProjectEvidence:
+    def collect_initial(self, request: ModernizationRequest, run_id: str) -> ProjectEvidence:
         return (
             self.collect_override()
             if self.collect_override
-            else collect_evidence(self.repository, mode_policy(request.mode), self.settings)
+            else collect_evidence(
+                self.repository, mode_policy(request.mode), self.settings, summary_run_id=run_id
+            )
         )
 
     def resolve_initial(
