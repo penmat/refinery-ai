@@ -1575,6 +1575,19 @@ dd {
 .project-summary-content > a {
   margin-block: 12px;
 }
+.architecture-highlights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+  gap: 8px 16px;
+  margin: 0;
+}
+.architecture-highlights dt {
+  color: #68745e;
+  font-size: 11px;
+}
+.architecture-highlights dd {
+  margin: 0;
+}
 .project-summary-content h4,
 .project-summary-content h5 {
   margin: 16px 0 4px;

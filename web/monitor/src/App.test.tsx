@@ -812,7 +812,7 @@ it("shows recorded test coverage from the Tests tab", async () => {
 });
 
 it.each([true, false])(
-  "offers the full report inside the project summary when available: %s",
+  "shows architecture highlights and the full report inside project summary when available: %s",
   async (saved) => {
     const run: Run = {
       run_id: "a".repeat(32),
@@ -851,8 +851,20 @@ it.each([true, false])(
         if (path === "/api/project-summary")
           return {
             saved_at: "2026-12-11T10:00:00Z",
-            markdown:
-              "# Project Architecture Summary\n\n## External interfaces\n\n- GET /orders\n- <img src=x onerror=alert(1)>\n",
+            markdown: [
+              "# Project Architecture Summary",
+              "Architecture: Layered Spring REST",
+              "## Architecture",
+              "Primary flow: Controller → Service → Repository",
+              "## External interfaces",
+              "- HTTP endpoints: 2\n  - GET /orders\n  - <img src=x onerror=alert(1)>",
+              "## Modernization posture",
+              "- Score: 42/100",
+              "### Dependency analysis",
+              "- Status: completed",
+              "## Evidence quality",
+              "- Graph size: 12 nodes, 5 edges",
+            ].join("\n\n"),
           };
         return {
           run,
@@ -894,14 +906,17 @@ it.each([true, false])(
     expect(
       screen.queryByRole("row", { name: "petclinic-web 21 —" }),
     ).toBeNull();
-    expect(
-      fetcher.mock.calls.some(([path]) => path === "/api/project-summary"),
-    ).toBe(false);
-
     const panel = within(
       screen.getByRole("region", { name: "Project summary" }),
     );
     if (saved) {
+      expect(await panel.findByText("Layered Spring REST")).toBeTruthy();
+      expect(panel.getByText("Controller → Service → Repository")).toBeTruthy();
+      expect(panel.getByText("HTTP endpoints")).toBeTruthy();
+      expect(panel.getByText("2")).toBeTruthy();
+      expect(panel.queryByRole("region", { name: "Full summary" })).toBeNull();
+      expect(panel.queryByText("GET /orders")).toBeNull();
+
       const fullLink = panel.getByRole("link", {
         name: "View full summary",
       });
@@ -916,12 +931,25 @@ it.each([true, false])(
       expect(fullReport.getByText("GET /orders")).toBeTruthy();
       expect(fullReport.getByText("<img src=x onerror=alert(1)>")).toBeTruthy();
       expect(container.querySelector("img[src='x']")).toBeNull();
+      expect(fullReport.queryByText(/42\/100/)).toBeNull();
+      expect(fullReport.queryByRole("heading", { name: "Modernization posture" })).toBeNull();
+      expect(fullReport.queryByRole("heading", { name: "Dependency analysis" })).toBeNull();
+      expect(fullReport.getByRole("heading", { name: "Evidence quality" })).toBeTruthy();
+      expect(
+        fetcher.mock.calls.filter(([path]) => path === "/api/project-summary"),
+      ).toHaveLength(1);
       fireEvent.click(panel.getByRole("link", { name: "Hide full summary" }));
       expect(
         panel.queryByRole("heading", { name: "External interfaces" }),
       ).toBeNull();
     } else {
       expect(panel.queryByRole("link", { name: "View full summary" })).toBeNull();
+      expect(
+        panel.queryByRole("heading", { name: "Architecture highlights" }),
+      ).toBeNull();
+      expect(
+        fetcher.mock.calls.some(([path]) => path === "/api/project-summary"),
+      ).toBe(false);
     }
     fireEvent.click(panel.getByRole("button", { name: "Close project summary" }));
     expect(document.activeElement).toBe(link);

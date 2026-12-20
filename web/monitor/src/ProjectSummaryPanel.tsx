@@ -78,7 +78,62 @@ function InitialProjectDetails({ analysis }: { analysis: AnalysisSummary }) {
   );
 }
 
-function FullSummary() {
+function ArchitectureHighlights({ markdown }: { markdown: string }) {
+  const architecture = markdown.match(/^Architecture: (.+)$/m)?.[1].trim();
+  const flow = markdown.match(/^Primary flow: (.+)$/m)?.[1].trim();
+  const endpoints = markdown.match(/^- HTTP endpoints: ([1-9][0-9]*)$/m)?.[1];
+  const highlights = [
+    ["Architecture", architecture],
+    ["Primary flow", flow === "not confidently inferred" ? undefined : flow],
+    ["HTTP endpoints", endpoints],
+  ].filter(([, value]) => value);
+
+  if (!highlights.length) return null;
+  return (
+    <>
+      <h4>Architecture highlights</h4>
+      <dl className="architecture-highlights">
+        {highlights.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
+function FullSummary({
+  report,
+  loadError,
+}: {
+  report: ProjectSummaryReport | null;
+  loadError: boolean;
+}) {
+  if (loadError) return <p role="alert">The full summary could not be read.</p>;
+  if (!report) return <p role="status">Loading full summary…</p>;
+  const markdown = report.markdown
+    .split(/(?=^## )/m)
+    .filter(
+      (section) => !/^## Modernization posture[ \t]*(?:\r?\n|$)/.test(section),
+    )
+    .join("");
+  return (
+    <>
+      <small>
+        Saved by Analyze ·{" "}
+        <time dateTime={report.saved_at}>
+          {new Date(report.saved_at).toLocaleString()}
+        </time>
+      </small>
+      <SummaryContent markdown={markdown} />
+    </>
+  );
+}
+
+function ProjectArchitecture() {
+  const [fullOpen, setFullOpen] = useState(false);
   const [report, setReport] = useState<ProjectSummaryReport | null>(null);
   const [loadError, setLoadError] = useState(false);
   useEffect(() => {
@@ -93,17 +148,27 @@ function FullSummary() {
     return () => controller.abort();
   }, []);
 
-  if (loadError) return <p role="alert">The full summary could not be read.</p>;
-  if (!report) return <p role="status">Loading full summary…</p>;
   return (
     <>
-      <small>
-        Saved by Analyze ·{" "}
-        <time dateTime={report.saved_at}>
-          {new Date(report.saved_at).toLocaleString()}
-        </time>
-      </small>
-      <SummaryContent markdown={report.markdown} />
+      {report && <ArchitectureHighlights markdown={report.markdown} />}
+      <a
+        href="#full-project-summary"
+        aria-controls="full-project-summary"
+        aria-expanded={fullOpen}
+        onClick={(event) => {
+          event.preventDefault();
+          setFullOpen((open) => !open);
+        }}
+      >
+        {fullOpen ? "Hide full summary" : "View full summary"}
+      </a>
+      <section
+        id="full-project-summary"
+        aria-label="Full summary"
+        hidden={!fullOpen}
+      >
+        {fullOpen && <FullSummary report={report} loadError={loadError} />}
+      </section>
     </>
   );
 }
@@ -118,7 +183,6 @@ export default function ProjectSummaryPanel({
   onClose: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
-  const [fullOpen, setFullOpen] = useState(false);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
   }, []);
@@ -141,28 +205,7 @@ export default function ProjectSummaryPanel({
         {initialAnalysis && (
           <InitialProjectDetails analysis={initialAnalysis} />
         )}
-        {available && (
-          <>
-            <a
-              href="#full-project-summary"
-              aria-controls="full-project-summary"
-              aria-expanded={fullOpen}
-              onClick={(event) => {
-                event.preventDefault();
-                setFullOpen((open) => !open);
-              }}
-            >
-              {fullOpen ? "Hide full summary" : "View full summary"}
-            </a>
-            <section
-              id="full-project-summary"
-              aria-label="Full summary"
-              hidden={!fullOpen}
-            >
-              {fullOpen && <FullSummary />}
-            </section>
-          </>
-        )}
+        {available && <ProjectArchitecture />}
       </div>
     </section>
   );
